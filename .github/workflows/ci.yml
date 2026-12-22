@@ -32,7 +32,7 @@ jobs:
           ! grep -q 'debuggable.*=true' manifest.txt
           ! grep -qE 'SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|ACCESSIBILITY' badging.txt
       - uses: actions/upload-artifact@v4
-        with: { name: android-unsigned-preview, path: android/app/build/outputs/apk/release/app-release.apk }
+        with: { name: mnm-android-preview, path: android/app/build/outputs/apk/release/app-release.apk }
   device-test:
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -44,7 +44,7 @@ jobs:
           - { image: "36", agent: "0" }
           # New WebView: the whole agent task must work.
           - { image: "37.2", agent: "1" }
-    env: { AEGIS_DEMO: "1", REQUIRE_AGENT: "${{ matrix.agent }}" }
+    env: { MNM_DEMO: "1", REQUIRE_AGENT: "${{ matrix.agent }}" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

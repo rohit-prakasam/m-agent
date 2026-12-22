@@ -30,7 +30,7 @@ export function selfTest(): boolean {
 
 export interface Settings { readonly model: ModelConfig | null; readonly details: Readonly<Record<string, string>>; readonly privacyMode: PrivacyMode }
 export const EMPTY: Settings = { model: null, details: {}, privacyMode: "strict" };
-const KEY = "aegis.settings.v1";
+const KEY = "mnm.settings.v1";
 export async function loadSettings(): Promise<Settings> {
   try {
     const raw = await SecureStore.getItemAsync(KEY);

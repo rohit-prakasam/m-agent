@@ -24,8 +24,8 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.io.ByteArrayInputStream
 
-private const val WORLD = "aegis"
-private const val PORT = "aegisPort"
+private const val WORLD = "mnm"
+private const val PORT = "mnmPort"
 
 /**
  * One browser view. The page reader runs in an isolated script world that the

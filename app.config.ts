@@ -1,10 +1,10 @@
 import type { ExpoConfig } from "expo/config";
 
 // Test builds talk to the demo portal on the computer. Store builds never allow plain HTTP.
-const demo = process.env.AEGIS_DEMO === "1";
+const demo = process.env.MNM_DEMO === "1";
 
 const config: ExpoConfig = {
-  name: demo ? "Aegis Test" : "Aegis Assistant",
+  name: demo ? "M&M Test" : "M&M",
   slug: "m-agent",
   version: "0.1.0",
   platforms: ["android"],
@@ -12,8 +12,8 @@ const config: ExpoConfig = {
   userInterfaceStyle: "automatic",
   icon: "./assets/icon.png",
   android: {
-    // Development ID. The permanent ID is chosen after the product name check.
-    package: "dev.bagent.aegis",
+    // Permanent. Changing it makes a different app that cannot update this one.
+    package: "com.malwareandmasala.mnm",
     allowBackup: false,
     permissions: ["android.permission.INTERNET"],
     blockedPermissions: ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.VIBRATE", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT"],

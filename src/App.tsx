@@ -103,7 +103,7 @@ function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRe
       onBlocked={(e) => { setErr(`Blocked: ${e.nativeEvent.host || e.nativeEvent.scheme}. ${busy ? "You have not approved this site for the task." : "Only secure websites open here."}`); setOpen(true); }} />
     <View style={[s.sheet, open && !userTurn && s.sheetOpen, userTurn && s.sheetTurn]}>
       <View style={s.head}>
-        <Pressable style={s.headTitle} accessibilityRole="button" accessibilityLabel={open ? "Collapse assistant" : "Expand assistant"} onPress={() => setOpen(!open)}><View style={s.pill}><View style={s.eye} /><View style={s.eye} /></View><T bold>Aegis Assistant</T></Pressable>
+        <Pressable style={s.headTitle} accessibilityRole="button" accessibilityLabel={open ? "Collapse assistant" : "Expand assistant"} onPress={() => setOpen(!open)}><View style={s.pill}><View style={s.eye} /><View style={s.eye} /></View><T bold>M&amp;M</T></Pressable>
         {busy ? <Button label="Stop" onPress={() => abort.current?.abort()} /> : <Pressable accessibilityRole="button" accessibilityLabel={open ? "Collapse" : "Expand"} onPress={() => setOpen(!open)} style={s.barButton}><T>{open ? "⌄" : "⌃"}</T></Pressable>}
       </View>
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
@@ -138,7 +138,7 @@ function Action({ a, title, children }: { a: ActionSummary; title: string; child
     {risky && <T>Check carefully. {a.quarantined ? "This page tries to instruct the AI." : `${a.why}.`}</T>}<Row>{children}</Row></Card>;
 }
 
-const PROVIDERS: Record<ProviderId, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", compatible: "Compatible" };
+const PROVIDERS: Record<ProviderId, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", groq: "Groq", compatible: "Compatible" };
 
 function ModelScreen({ settings, save, done }: { settings: Settings; save(s: Settings): Promise<void>; done(): void }) {
   const [provider, setProvider] = useState<ProviderId>(settings.model?.provider ?? "anthropic");

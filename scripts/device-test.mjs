@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { startPortal } from "../node_modules/@b-agent/core/demo-portal/serve.mjs";
 
-const PKG = "dev.bagent.aegis";
+const PKG = "com.malwareandmasala.mnm";
 const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 5e7 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync("test-results", { recursive: true });
@@ -35,7 +35,7 @@ try {
   adb("reverse", "tcp:4173", "tcp:4173");
   adb("logcat", "-c");
   adb("shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`);
-  await find(/Aegis Assistant/, 60_000);
+  await find(/M&M/, 60_000);
   shot("start");
   await tap(/\| Demo$/);
   await find(/Machine Learning/);
