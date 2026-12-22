@@ -1,0 +1,180 @@
+package expo.modules.agentwebview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptExecutionException
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.viewevent.EventDispatcher
+import expo.modules.kotlin.views.ExpoView
+import java.io.ByteArrayInputStream
+
+private const val WORLD = "aegis"
+private const val PORT = "aegisPort"
+
+/**
+ * One browser view. The page reader runs in an isolated script world that the
+ * page cannot see. Main-page requests to sites that are not approved are blocked.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
+class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onPage by EventDispatcher()
+  private val onBlocked by EventDispatcher()
+
+  /** Read by shouldInterceptRequest, which does not run on the main thread. */
+  @Volatile private var approved: Set<String>? = null
+  @Volatile private var devOrigin: String? = null
+
+  private var script: String? = null
+  private var reader: JavaScriptReplyProxy? = null
+  private var web: WebView = build()
+
+  private fun origin(u: Uri): String {
+    val port = if (u.port == -1) "" else ":${u.port}"
+    return "${u.scheme?.lowercase()}://${u.host?.lowercase()}$port"
+  }
+
+  private fun allowed(u: Uri): Boolean {
+    val o = origin(u)
+    if (u.scheme != "https" && o != devOrigin) return false
+    if (!u.userInfo.isNullOrEmpty()) return false
+    return approved?.contains(o) ?: true
+  }
+
+  private fun blocked(u: Uri) {
+    post { onBlocked(mapOf("host" to (u.host ?: ""), "scheme" to (u.scheme ?: ""))) }
+  }
+
+  private fun build(): WebView {
+    val view = WebView(context)
+    view.settings.apply {
+      javaScriptEnabled = true
+      domStorageEnabled = true
+      allowFileAccess = false
+      allowContentAccess = false
+      mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+      safeBrowsingEnabled = true
+      setGeolocationEnabled(false)
+      setSupportMultipleWindows(false)
+    }
+    CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+    view.webViewClient = object : WebViewClient() {
+      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+        if (!r.isForMainFrame || allowed(r.url)) return false
+        blocked(r.url)
+        return true
+      }
+
+      // Also covers form submissions, which shouldOverrideUrlLoading does not see.
+      override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+        if (!r.isForMainFrame || allowed(r.url)) return null
+        blocked(r.url)
+        return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+      }
+
+      override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+        reader = null
+        // A server redirect is not reported before it is followed, so check the result too.
+        val u = Uri.parse(url)
+        if (url != "about:blank" && !allowed(u)) {
+          v.stopLoading()
+          v.loadUrl("about:blank")
+          blocked(u)
+          return
+        }
+        onPage(mapOf("url" to url, "loading" to true))
+      }
+
+      override fun onPageFinished(v: WebView, url: String) {
+        onPage(mapOf("url" to url, "loading" to false))
+      }
+
+      override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+        reader = null
+        removeView(v)
+        v.destroy()
+        web = build()
+        install()
+        onPage(mapOf("url" to "", "loading" to false))
+        return true
+      }
+    }
+    addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    return view
+  }
+
+  fun setScript(value: String) {
+    if (script != null) return
+    script = value
+    install()
+  }
+
+  private fun install() {
+    val source = script ?: return
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)) return
+    val world = WebViewCompat.getExecutionWorld(web, WORLD)
+    val everywhere = setOf("*")
+    WebViewCompat.addWebMessageListener(web, PORT, everywhere, world) { _, _, _, isMainFrame, proxy ->
+      if (isMainFrame) reader = proxy
+    }
+    WebViewCompat.addJavaScriptOnEvent(web, source, WebViewCompat.INJECTION_EVENT_DOCUMENT_END, everywhere, world)
+  }
+
+  fun setDevOrigin(value: String?) { devOrigin = value }
+
+  /** null means normal browsing on any https site. */
+  fun setApproved(origins: List<String>?) { approved = origins?.toSet() }
+
+  fun load(url: String) {
+    val u = Uri.parse(url)
+    if (allowed(u)) web.loadUrl(url) else blocked(u)
+  }
+
+  fun back() { if (web.canGoBack()) web.goBack() }
+  fun reload() { web.reload() }
+
+  fun run(source: String, promise: Promise) {
+    val target = reader
+    if (target == null) {
+      promise.reject(CodedException("NOT_READY", "The page is not ready", null))
+      return
+    }
+    target.executeJavaScript(source, object : WebViewOutcomeReceiver<String, JavaScriptExecutionException> {
+      override fun onResult(result: String?) { promise.resolve(result) }
+      override fun onError(error: JavaScriptExecutionException) {
+        promise.reject(CodedException("SCRIPT_FAILED", "The page script failed", error))
+      }
+    })
+  }
+
+  fun clearData(promise: Promise) {
+    WebStorage.getInstance().deleteAllData()
+    web.clearCache(true)
+    web.clearHistory()
+    CookieManager.getInstance().removeAllCookies {
+      CookieManager.getInstance().flush()
+      promise.resolve(null)
+    }
+  }
+
+  fun release() {
+    reader = null
+    web.stopLoading()
+    web.destroy()
+  }
+}

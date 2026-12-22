@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.output/
+.wxt/
+*.tgz
+.env*
+*.log
+test-results/
+/android/
+/ios/
+.expo/
+src/reader.generated.ts
+*.apk
+*.aab
+*.keystore
+*.jks
+!vendor/*.tgz

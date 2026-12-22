@@ -1,0 +1,31 @@
+{
+  "name": "m-agent",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "reader": "node scripts/build-reader.mjs",
+    "typecheck": "npm run reader && tsc --noEmit",
+    "android": "npm run reader && expo run:android",
+    "prebuild": "npm run reader && expo prebuild -p android --clean"
+  },
+  "dependencies": {
+    "@b-agent/core": "file:vendor/b-agent-core-0.2.1.tgz",
+    "expo": "~58.1.5",
+    "expo-build-properties": "~58.0.12",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-secure-store": "~58.0.4",
+    "expo-sqlite": "~58.0.20",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-url-polyfill": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.28.2",
+    "typescript": "~6.0.3"
+  }
+}

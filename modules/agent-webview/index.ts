@@ -1,0 +1,27 @@
+import { requireNativeModule, requireNativeView } from "expo";
+import type { Ref } from "react";
+import type { ViewProps } from "react-native";
+
+export interface AgentWebViewRef {
+  load(url: string): Promise<void>;
+  back(): Promise<void>;
+  reload(): Promise<void>;
+  run(source: string): Promise<string | null>;
+  clearData(): Promise<void>;
+}
+interface Props extends ViewProps {
+  ref?: Ref<AgentWebViewRef>;
+  script: string;
+  devOrigin?: string | null;
+  approved: string[] | null;
+  onPage?(e: { nativeEvent: { url: string; loading: boolean } }): void;
+  onBlocked?(e: { nativeEvent: { host: string; scheme: string } }): void;
+}
+interface NativeApi {
+  isSupported(): boolean;
+  hardenWindow(): Promise<void>;
+  postJson(url: string, headers: Record<string, string>, body: string, timeoutMs: number): Promise<{ status: number; body: string }>;
+}
+
+export const native = requireNativeModule<NativeApi>("AgentWebView");
+export const AgentWebView = requireNativeView<Props>("AgentWebView");
