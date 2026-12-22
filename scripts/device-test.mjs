@@ -40,8 +40,10 @@ try {
   await tap(/\| Demo$/);
   await find(/Machine Learning/);
   shot("portal");
+  if (nodes().some((n) => /self-test failed/.test(n.text))) throw new Error("The self-test failed on this device");
   if (nodes().some((n) => /does not support safe agent mode/.test(n.text))) {
-    console.log("RESULT browse-only: this device's WebView has no isolated script worlds, or the self-test failed.");
+    console.log("RESULT browse-only: the self-test passed, but this WebView has no isolated script worlds.");
+    if (process.env.REQUIRE_AGENT === "1") throw new Error("Agent mode was required");
   } else {
     await tap(/\| Request$/);
     adb("shell", "input", "text", "Register%sfor%sCS401");

@@ -36,7 +36,15 @@ jobs:
   device-test:
     runs-on: ubuntu-latest
     timeout-minutes: 55
-    env: { AEGIS_DEMO: "1" }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Old WebView: the app must fall back to browsing only.
+          - { image: "36", agent: "0" }
+          # New WebView: the whole agent task must work.
+          - { image: "37.2", agent: "1" }
+    env: { AEGIS_DEMO: "1", REQUIRE_AGENT: "${{ matrix.agent }}" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -56,6 +64,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
+          system-image-api-level: ${{ matrix.image }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -63,4 +72,4 @@ jobs:
           script: adb install android/app/build/outputs/apk/release/app-release.apk && node scripts/device-test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: device-test, path: test-results, if-no-files-found: ignore }
+        with: { name: "device-test-${{ matrix.image }}", path: test-results, if-no-files-found: ignore }

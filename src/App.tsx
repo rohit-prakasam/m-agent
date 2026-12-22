@@ -19,7 +19,7 @@ function toUrl(raw: string): string | null {
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [screen, setScreen] = useState<Screen>("browser");
-  const [canAct] = useState(() => native.isSupported() && selfTest());
+  const [problem] = useState(() => (!selfTest() ? "The safety self-test failed on this phone, so agent mode is off. You can still browse." : !native.isSupported() ? "This phone's Android System WebView does not support safe agent mode. Update it in the Play Store. You can still browse." : ""));
   useEffect(() => { void loadSettings().then(setSettings); void native.hardenWindow(); }, []);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => { if (screen === "browser") return false; setScreen("browser"); return true; });
@@ -32,7 +32,7 @@ export function App() {
       <StatusBar style={screen === "browser" ? "dark" : "light"} />
       <SafeAreaView style={[s.fill, { backgroundColor: screen === "browser" ? "#fafaf9" : C.bg }]}>
         {/* The browser stays mounted, so opening settings does not lose the page. */}
-        <View style={screen === "browser" ? s.fill : s.gone}><Browser settings={settings} canAct={canAct} go={setScreen} /></View>
+        <View style={screen === "browser" ? s.fill : s.gone}><Browser settings={settings} problem={problem} go={setScreen} /></View>
         {screen !== "browser" && <KeyboardAvoidingView style={s.fill} behavior="padding"><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
           <Button label="Back" onPress={() => setScreen("browser")} />
           {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History />}
@@ -50,7 +50,7 @@ const Card = ({ children, tone }: { children: ReactNode; tone?: "ask" | "warn" }
 const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
 const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
 
-function Browser({ settings, canAct, go }: { settings: Settings; canAct: boolean; go(s: Screen): void }) {
+function Browser({ settings, problem, go }: { settings: Settings; problem: string; go(s: Screen): void }) {
   const web = useRef<AgentWebViewRef>(null);
   const abort = useRef<AbortController | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -108,13 +108,13 @@ function Browser({ settings, canAct, go }: { settings: Settings; canAct: boolean
       </View>
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
       {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => scroll.current?.scrollToEnd()}>
-        {!canAct && <Card tone="warn"><T>This phone's Android System WebView does not support safe agent mode. Update it in the Play Store. You can still browse.</T></Card>}
+        {problem !== "" && <Card tone="warn"><T>{problem}</T></Card>}
         {!busy && <Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} />{DEMO_ORIGIN && <Button label={demo ? "Demo on" : "Demo"} onPress={() => { setDemo(true); visit(`${DEMO_ORIGIN}/courses`); }} />}</Row>}
         {!plan && <T dim>Open a site, then say what to do, for example “Register for CS401”. You press the final button.</T>}
         {plan && <View style={s.me}><T>{plan.text}</T></View>}
         {plan && plan.secrets > 0 && <Card tone="warn"><T>A password or code was removed from your request and not stored. Sign in on the site yourself.</T></Card>}
         {plan && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
-        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<Row><Button primary label="Start" disabled={!canAct} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
+        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
         {err !== "" && <T err>{err}</T>}
         {view && !userTurn && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
         {view && view.notices.length > 0 && <Card tone="warn"><T>This page contains text that tries to instruct the AI. It was withheld.</T>{view.notices.slice(0, 3).map((n) => <T dim key={n}>“{n.slice(0, 200)}”</T>)}</Card>}
