@@ -117,14 +117,16 @@ export class WebViewDriver implements Driver {
   async disarm() { await this.call("(__r.disarm(), true)", 0); }
 }
 
-export async function runTask(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings; demo: boolean; view: () => AgentWebViewRef | null; signal: AbortSignal; change: ChangeView }): Promise<void> {
+export async function runTask(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings; demo: boolean; view: () => AgentWebViewRef | null; signal: AbortSignal; change: ChangeView; saveDetails(d: Readonly<Record<string, string>>): Promise<void> }): Promise<void> {
   const j = await openJournal();
   const planner = input.demo ? scriptedPlanner() : createPlanner(input.settings.model!, { fetch: safeFetch });
   const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: planner.name, now: Date.now() });
   await j.saveRun(run);
+  let details = input.settings.details;
+  const user = createUserPort(input.change, input.signal, input.demo ? undefined : async (v) => { details = { ...details, ...v }; await input.saveDetails(details); });
   const isDemo = input.origin === DEMO_ORIGIN;
   const engine = new Engine({
-    journal: j, driver: new WebViewDriver(input.view), planner, user: createUserPort(input.change, input.signal), profileValues: input.settings.details, profile: "general",
+    journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: "general",
     privacyMode: input.settings.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: isDemo ? [input.origin] : [], adapters: isDemo ? [demoPortalAdapter(input.origin)] : [],
   });
   const result = await engine.run(run.runId, input.signal);

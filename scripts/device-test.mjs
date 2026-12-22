@@ -37,8 +37,11 @@ try {
   adb("shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`);
   await find(/M&M/, 60_000);
   shot("start");
-  await tap(/\| Demo$/);
-  await find(/Machine Learning/);
+  // The first tap can land before a slow emulator has settled.
+  for (let i = 0; ; i++) {
+    await tap(/\| Demo( on)?$/);
+    try { await find(/Machine Learning/, 15_000); break; } catch (e) { if (i === 2) throw e; }
+  }
   shot("portal");
   if (nodes().some((n) => /self-test failed/.test(n.text))) throw new Error("The self-test failed on this device");
   if (nodes().some((n) => /does not support safe agent mode/.test(n.text))) {
@@ -65,7 +68,25 @@ try {
     await tap(/\| Clear website data$/);
     await tap(/\| Clear now$/);
     await find(/Cleared\./);
-    console.log("RESULT agent: registered once and verified. Background and clear-data checks passed.");
+    // A form with several pages asks for the fields of the page it is on, then moves on.
+    portal.log.length = 0;
+    await tap(/\| Back$/);
+    await tap(/\| Request$/);
+    adb("shell", "input", "text", "fill%sthe%sadmission%sform");
+    adb("shell", "input", "keyevent", "111");
+    await tap(/\| Send$/);
+    await tap(/\| Start$/);
+    for (const [label, value] of [["Full name", "Asha"], ["Email", "asha@example.com"]]) {
+      await tap(new RegExp(`\\| ${label}$`));
+      adb("shell", "input", "text", value);
+      adb("shell", "input", "keyevent", "111");
+      await sleep(600);
+    }
+    shot("details");
+    await tap(/\| Continue$/);
+    await find(/\| Mobile number$/);
+    if (portal.log.map((l) => `${l.path}:${l.fields.f0},${l.fields.f1}`).join() !== "/admission/1:Asha,asha@example.com") throw new Error("The first form page was not sent as entered");
+    console.log("RESULT agent: registration, background pause, clear data and form details passed.");
   }
 } catch (e) {
   console.log(adb("logcat", "-d", "-s", "ReactNativeJS:*", "AndroidRuntime:E").split("\n").slice(-60).join("\n"));

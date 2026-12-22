@@ -10,7 +10,7 @@
     "prebuild": "npm run reader && expo prebuild -p android --clean"
   },
   "dependencies": {
-    "@b-agent/core": "file:vendor/b-agent-core-0.3.0.tgz",
+    "@b-agent/core": "file:vendor/b-agent-core-0.4.0.tgz",
     "expo": "~58.1.5",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",

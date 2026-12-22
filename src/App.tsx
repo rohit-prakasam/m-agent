@@ -1,7 +1,7 @@
-import { checkUrl, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView } from "@b-agent/core";
+import { learnedFields, toJsonl, type Catalog, type DetailsRequest, checkUrl, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView } from "@b-agent/core";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BackHandler, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance, type TextInputProps } from "react-native";
+import { BackHandler, KeyboardAvoidingView, Share, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance, type TextInputProps } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AgentWebView, native, type AgentWebViewRef } from "../modules/agent-webview";
 import { DEMO_ORIGIN, EMPTY, loadSettings, openJournal, runTask, safeFetch, saveSettings, selfTest, type Settings } from "./platform";
@@ -33,7 +33,7 @@ export function App() {
       <StatusBar style={screen === "browser" ? "dark" : "light"} />
       <SafeAreaView style={[s.fill, { backgroundColor: screen === "browser" ? "#fafaf9" : C.bg }]}>
         {/* The browser stays mounted, so opening settings does not lose the page. */}
-        <View style={screen === "browser" ? s.fill : s.gone}><Browser web={web} settings={settings} problem={problem} go={setScreen} /></View>
+        <View style={screen === "browser" ? s.fill : s.gone}><Browser save={save} web={web} settings={settings} problem={problem} go={setScreen} /></View>
         {screen !== "browser" && <KeyboardAvoidingView style={s.fill} behavior="padding"><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
           <Button label="Back" onPress={() => setScreen("browser")} />
           {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History clearSites={async () => { await web.current?.clearData(); await web.current?.reload(); }} />}
@@ -51,7 +51,7 @@ const Card = ({ children, tone }: { children: ReactNode; tone?: "ask" | "warn" }
 const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
 const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
 
-function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRef | null>; settings: Settings; problem: string; go(s: Screen): void }) {
+function Browser({ save, web, settings, problem, go }: { save(s: Settings): Promise<void>; web: RefObject<AgentWebViewRef | null>; settings: Settings; problem: string; go(s: Screen): void }) {
   const abort = useRef<AbortController | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const [address, setAddress] = useState("");
@@ -87,7 +87,7 @@ function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRe
     abort.current = new AbortController();
     setErr(""); setApproved([u.origin]); setView(NEW_VIEW);
     try {
-      await runTask({ origin: u.origin, startUrl: u.origin + u.pathname, goals: plan.goals, settings, demo, view: () => web.current, signal: abort.current.signal, change: (f) => setView((v) => (v ? f(v) : v)) });
+      await runTask({ origin: u.origin, startUrl: u.origin + u.pathname, goals: plan.goals, settings, saveDetails: (details) => save({ ...settings, details }), demo, view: () => web.current, signal: abort.current.signal, change: (f) => setView((v) => (v ? f(v) : v)) });
     } catch { setView(null); setErr("The task could not start."); } finally { setApproved(null); }
   };
 
@@ -107,7 +107,7 @@ function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRe
         {busy ? <Button label="Stop" onPress={() => abort.current?.abort()} /> : <Pressable accessibilityRole="button" accessibilityLabel={open ? "Collapse" : "Expand"} onPress={() => setOpen(!open)} style={s.barButton}><T>{open ? "⌄" : "⌃"}</T></Pressable>}
       </View>
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
-      {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => scroll.current?.scrollToEnd()}>
+      {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => { if (ask?.kind !== "details") scroll.current?.scrollToEnd(); }}>
         {problem !== "" && <Card tone="warn"><T>{problem}</T></Card>}
         {!busy && <Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} />{DEMO_ORIGIN && <Button label={demo ? "Demo on" : "Demo"} onPress={() => { setDemo(true); visit(`${DEMO_ORIGIN}/courses`); }} />}</Row>}
         {!plan && <T dim>Open a site, then say what to do, for example “Register for CS401”. You press the final button.</T>}
@@ -121,6 +121,7 @@ function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRe
         {ask?.kind === "press" && <Action a={ask.action} title="Press the highlighted button yourself"><Button label="I pressed it" onPress={() => ask.answer("continue")} /><Button label="Do not do this" onPress={() => ask.answer("cancel")} /></Action>}
         {ask?.kind === "approve" && <Action a={ask.action} title="Approve this action?"><Button primary label="Approve" onPress={() => ask.answer(true)} /><Button label="Refuse" onPress={() => ask.answer(false)} /></Action>}
         {ask?.kind === "release" && <Card tone="ask"><T bold>Share saved details?</T><T>{new URL(ask.site).host} will receive your {ask.names.map(nameText).join(", ")}.</T><Row><Button primary label="Share" onPress={() => ask.answer(true)} /><Button label="Do not share" onPress={() => ask.answer(false)} /></Row></Card>}
+        {ask?.kind === "details" && <View key={ask.request.fields.map((f) => f.name).join()} onLayout={(e) => scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}><DetailsForm r={ask.request} demo={demo} answer={ask.answer} /></View>}
         {ask?.kind === "takeOver" && <Card tone="ask"><T bold>{STATUS_TEXT[ask.reason]}</T><T>Do this on the page. The assistant does not read what you type. Then resume.</T><Button primary label="Resume" onPress={() => ask.answer(true)} /></Card>}
         {view?.result && <Card {...(view.status === "DONE" ? {} : { tone: "warn" as const })}><T bold>{STATUS_TEXT[view.status]}</T>{view.result.goals.map((g) => { const o = view.result!.outcomes[g.goalId]; return <View key={g.goalId}><T>{goalText(g)}: {o ? reasonText(o.reason) : reasonText(view.reason) || "Not finished."}</T>{o?.evidence.map((e) => <T dim key={e}>{e}</T>)}</View>; })}</Card>}
       </ScrollView>}
@@ -130,6 +131,24 @@ function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRe
       </View>}
     </View>
   </KeyboardAvoidingView>;
+}
+
+function DetailsForm({ r, demo, answer }: { r: DetailsRequest; demo: boolean; answer(v: { values: Record<string, string>; save: boolean } | null): void }) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(r.fields.map((f) => [f.name, f.options.length === 0 || f.options.includes(f.value) ? f.value : ""])));
+  const [keep, setKeep] = useState(!demo);
+  const missing = r.fields.some((f) => f.required && !values[f.name]?.trim());
+  const set = (k: string, v: string): void => setValues((x) => ({ ...x, [k]: v }));
+  const modes: Record<string, "email" | "tel" | "decimal"> = { email: "email", tel: "tel", number: "decimal" };
+  return <Card tone="ask">
+    <T bold>{r.whole ? `Everything for all ${r.pages} ${r.pages === 1 ? "page" : "pages"}` : "Details for this page"}</T>
+    <T>{new URL(r.site).host} will receive these. The AI sees only the names.{r.whole ? " I will press Next on pages that have not changed. You press the final button." : ""}</T>
+    {r.fields.map((f, i) => <View key={f.name} style={{ gap: 6 }}>{r.whole && f.page !== r.fields[i - 1]?.page && <T dim>{f.page}</T>}
+      {f.options.length > 0
+        ? <><T dim>{f.label}{f.required ? "" : " (optional)"}</T><Row>{f.options.map((o) => <Button key={o} label={o} primary={values[f.name] === o} onPress={() => set(f.name, values[f.name] === o ? "" : o)} />)}</Row></>
+        : <Field label={`${f.label}${f.required ? "" : " (optional)"}`} value={values[f.name] ?? ""} onChangeText={(v) => set(f.name, v)} inputMode={modes[f.format] ?? "text"} placeholder={f.format === "date" ? "YYYY-MM-DD" : ""} autoComplete="off" />}</View>)}
+    {!demo && <View style={s.boxRow}><View style={s.fill}><T>Save encrypted on this phone for next time</T></View><Switch accessibilityLabel="Save encrypted for next time" value={keep} onValueChange={setKeep} /></View>}
+    <Row><Button primary label="Continue" disabled={missing} onPress={() => answer({ values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()] as const).filter(([, v]) => v !== "")), save: keep })} /><Button label="Stop task" onPress={() => answer(null)} /></Row>
+  </Card>;
 }
 
 function Action({ a, title, children }: { a: ActionSummary; title: string; children: ReactNode }) {
@@ -197,8 +216,9 @@ function Details({ settings, save }: { settings: Settings; save(s: Settings): Pr
 
 function History({ clearSites }: { clearSites(): Promise<void> }) {
   const [clear, setClear] = useState<"idle" | "ask" | "done">("idle");
+  const [learned, setLearned] = useState<Catalog[]>([]);
   const [items, setItems] = useState<{ run: RunRecord; open: OperationRecord[] }[] | null>(null);
-  const load = useCallback(async () => { const j = await openJournal(); setItems(await Promise.all((await j.listRuns()).map(async (run) => ({ run, open: await j.unresolved({ runId: run.runId }) })))); }, []);
+  const load = useCallback(async () => { const j = await openJournal(); setLearned(await j.knowledge.list()); setItems(await Promise.all((await j.listRuns()).map(async (run) => ({ run, open: await j.unresolved({ runId: run.runId }) })))); }, []);
   useEffect(() => { void load(); }, [load]);
   const resolve = async (op: OperationRecord, yes: boolean): Promise<void> => {
     const j = await openJournal();
@@ -213,8 +233,14 @@ function History({ clearSites }: { clearSites(): Promise<void> }) {
     {items?.map(({ run, open }) => <Card key={run.runId} {...(open.length ? { tone: "warn" as const } : {})}>
       <T bold>{run.goals.map(goalText).join(", ")}</T><T dim>{new URL(run.startUrl).host} · {new Date(run.createdAt).toLocaleString()}</T><T>{STATUS_TEXT[run.status]}</T>
       {open.map((op) => <View key={op.operationId} style={{ gap: 8 }}><T>Check the site. Did “{goalText(op)}” happen?</T><Row><Button label="Yes, it did" onPress={() => void resolve(op, true)} /><Button label="No, it did not" onPress={() => void resolve(op, false)} /></Row></View>)}
-      {open.length === 0 && <Button label="Delete" onPress={() => void openJournal().then((j) => j.deleteRun(run.runId)).then(load)} />}
+      <Row><Button label="Action log" onPress={() => void openJournal().then((j) => j.events(run.runId)).then((e) => Share.share({ title: "action-log.jsonl", message: toJsonl(run, e) }))} />
+        {open.length === 0 && <Button label="Delete" onPress={() => void openJournal().then((j) => j.deleteRun(run.runId)).then(load)} />}</Row>
     </Card>)}
+    <T bold>Learned forms</T><T dim>Page order and field names from finished tasks. Your answers are not part of this.</T>
+    {learned.map((c) => <Card key={c.id}><T>{goalText({ operation: c.operation, resource: c.topic })} · {new URL(c.origin).host}</T>
+      {c.workflow.map((p, i) => <T dim key={p.page}>{i + 1}. {p.title}{c.form.filter((f) => f.page === p.page).map((f) => `: ${f.fields.map((x) => x.label).join(", ")}`).join("")}</T>)}
+      <T dim>{learnedFields(c).length} fields · used {c.runs} {c.runs === 1 ? "time" : "times"} · version {c.version}</T>
+      <Button label="Forget" onPress={() => void openJournal().then((j) => j.knowledge.remove(c.id)).then(load)} /></Card>)}
     <T bold>Website data</T><T dim>Cookies and site data stay in this app so that you remain signed in.</T>
     {clear === "ask" ? <Card tone="warn"><T>This signs you out of every site in this app.</T><Row><Button label="Clear now" onPress={() => void clearSites().then(() => setClear("done"))} /><Button label="Keep" onPress={() => setClear("idle")} /></Row></Card>
       : clear === "done" ? <T>Cleared.</T> : <Button label="Clear website data" onPress={() => setClear("ask")} />}
