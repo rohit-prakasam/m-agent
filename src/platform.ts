@@ -7,6 +7,7 @@ import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
+import { AppState } from "react-native";
 import { native, type AgentWebViewRef } from "../modules/agent-webview";
 
 export const DEMO_ORIGIN = (Constants.expoConfig?.extra?.demoOrigin as string | null | undefined) ?? null;
@@ -70,6 +71,12 @@ export const safeFetch: FetchLike = async (url, init) => {
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** The task pauses while the user cannot see it. */
+const inFront = (): Promise<void> => new Promise((ok) => {
+  if (AppState.currentState === "active") { ok(); return; }
+  const sub = AppState.addEventListener("change", (s) => { if (s === "active") { sub.remove(); ok(); } });
+});
+
 export class WebViewDriver implements Driver {
   readonly requestInspectable = false;
   constructor(private readonly view: () => AgentWebViewRef | null) {}
@@ -92,11 +99,16 @@ export class WebViewDriver implements Driver {
     }
   }
   async observe(): Promise<Snapshot> {
+    await inFront();
     const s = await this.call<Snapshot | null>("__r.snapshot()").catch(() => { throw new Stopped("PAGE_NOT_READABLE"); });
     if (!s) throw new Stopped("PAGE_NOT_READABLE");
     return s;
   }
-  perform(v: string, r: string, a: "click" | "fill", x: string | null) { return this.call<ReturnType<PageReader["perform"]>>(`__r.perform(...${JSON.stringify([v, r, a, x])})`, 0); }
+  async perform(v: string, r: string, a: "click" | "fill", x: string | null) {
+    // Nothing was sent, so the engine reads the page again after the user returns.
+    if (AppState.currentState !== "active") return "stale" as const;
+    return this.call<ReturnType<PageReader["perform"]>>(`__r.perform(...${JSON.stringify([v, r, a, x])})`, 0);
+  }
   armPress(v: string, r: string) { return this.call<boolean>(`__r.armPress(...${JSON.stringify([v, r])})`, 0); }
   async pressState() {
     try { return await this.call<ReturnType<PageReader["pressState"]>>("__r.pressState()", 0); }

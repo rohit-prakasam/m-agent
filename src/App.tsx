@@ -1,6 +1,6 @@
 import { checkUrl, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView } from "@b-agent/core";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BackHandler, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance, type TextInputProps } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AgentWebView, native, type AgentWebViewRef } from "../modules/agent-webview";
@@ -19,6 +19,7 @@ function toUrl(raw: string): string | null {
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [screen, setScreen] = useState<Screen>("browser");
+  const web = useRef<AgentWebViewRef>(null);
   const [problem] = useState(() => (!selfTest() ? "The safety self-test failed on this phone, so agent mode is off. You can still browse." : !native.isSupported() ? "This phone's Android System WebView does not support safe agent mode. Update it in the Play Store. You can still browse." : ""));
   useEffect(() => { void loadSettings().then(setSettings); void native.hardenWindow(); }, []);
   useEffect(() => {
@@ -32,10 +33,10 @@ export function App() {
       <StatusBar style={screen === "browser" ? "dark" : "light"} />
       <SafeAreaView style={[s.fill, { backgroundColor: screen === "browser" ? "#fafaf9" : C.bg }]}>
         {/* The browser stays mounted, so opening settings does not lose the page. */}
-        <View style={screen === "browser" ? s.fill : s.gone}><Browser settings={settings} problem={problem} go={setScreen} /></View>
+        <View style={screen === "browser" ? s.fill : s.gone}><Browser web={web} settings={settings} problem={problem} go={setScreen} /></View>
         {screen !== "browser" && <KeyboardAvoidingView style={s.fill} behavior="padding"><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
           <Button label="Back" onPress={() => setScreen("browser")} />
-          {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History />}
+          {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History clearSites={async () => { await web.current?.clearData(); await web.current?.reload(); }} />}
         </ScrollView></KeyboardAvoidingView>}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -50,8 +51,7 @@ const Card = ({ children, tone }: { children: ReactNode; tone?: "ask" | "warn" }
 const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
 const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
 
-function Browser({ settings, problem, go }: { settings: Settings; problem: string; go(s: Screen): void }) {
-  const web = useRef<AgentWebViewRef>(null);
+function Browser({ web, settings, problem, go }: { web: RefObject<AgentWebViewRef | null>; settings: Settings; problem: string; go(s: Screen): void }) {
   const abort = useRef<AbortController | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const [address, setAddress] = useState("");
@@ -195,7 +195,8 @@ function Details({ settings, save }: { settings: Settings; save(s: Settings): Pr
   </>;
 }
 
-function History() {
+function History({ clearSites }: { clearSites(): Promise<void> }) {
+  const [clear, setClear] = useState<"idle" | "ask" | "done">("idle");
   const [items, setItems] = useState<{ run: RunRecord; open: OperationRecord[] }[] | null>(null);
   const load = useCallback(async () => { const j = await openJournal(); setItems(await Promise.all((await j.listRuns()).map(async (run) => ({ run, open: await j.unresolved({ runId: run.runId }) })))); }, []);
   useEffect(() => { void load(); }, [load]);
@@ -214,6 +215,9 @@ function History() {
       {open.map((op) => <View key={op.operationId} style={{ gap: 8 }}><T>Check the site. Did “{goalText(op)}” happen?</T><Row><Button label="Yes, it did" onPress={() => void resolve(op, true)} /><Button label="No, it did not" onPress={() => void resolve(op, false)} /></Row></View>)}
       {open.length === 0 && <Button label="Delete" onPress={() => void openJournal().then((j) => j.deleteRun(run.runId)).then(load)} />}
     </Card>)}
+    <T bold>Website data</T><T dim>Cookies and site data stay in this app so that you remain signed in.</T>
+    {clear === "ask" ? <Card tone="warn"><T>This signs you out of every site in this app.</T><Row><Button label="Clear now" onPress={() => void clearSites().then(() => setClear("done"))} /><Button label="Keep" onPress={() => setClear("idle")} /></Row></Card>
+      : clear === "done" ? <T>Cleared.</T> : <Button label="Clear website data" onPress={() => setClear("ask")} />}
   </>;
 }
 

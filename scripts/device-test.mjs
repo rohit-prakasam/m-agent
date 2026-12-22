@@ -50,12 +50,22 @@ try {
     adb("shell", "input", "keyevent", "111");
     await tap(/\| Send$/);
     await tap(/\| Start$/);
+    await find(/\| Approve$/);
+    // Leaving the app must neither lose the question nor send anything.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME");
+    await sleep(3000);
+    if (portal.log.length > 0) throw new Error("A request was sent while the app was in the background");
+    adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`);
     await tap(/\| Approve$/);
     await find(/The site confirms it/);
     shot("done");
     const posts = portal.log.map((l) => `${l.path}:${l.fields.course}`).join();
     if (posts !== "/register:CS401") throw new Error(`Unexpected requests: ${posts}`);
-    console.log("RESULT agent: registered once and verified.");
+    await tap(/\| History$/);
+    await tap(/\| Clear website data$/);
+    await tap(/\| Clear now$/);
+    await find(/Cleared\./);
+    console.log("RESULT agent: registered once and verified. Background and clear-data checks passed.");
   }
 } catch (e) {
   console.log(adb("logcat", "-d", "-s", "ReactNativeJS:*", "AndroidRuntime:E").split("\n").slice(-60).join("\n"));
