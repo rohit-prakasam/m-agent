@@ -11,7 +11,7 @@ npm run prebuild        # creates android/
 npx expo run:android    # needs JDK 17 and the Android SDK
 ```
 
-Set `MNM_TEST=1` before `prebuild` for a test build that can open the test page on your computer. A store build contains neither the test page nor the fixed answers. `node scripts/device-test.mjs` then drives it through adb. Store builds never allow plain HTTP.
+Set `MNM_TEST=1` before `prebuild` for a test build that can open the test page on your computer. A store build contains neither the test page nor the fixed answers. `node scripts/device-test.mjs` then drives it through adb. Any build opens a plain HTTP or private address only after the user allows that exact site.
 
 ## Design
 

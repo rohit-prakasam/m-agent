@@ -12,7 +12,8 @@ export interface AgentWebViewRef {
 interface Props extends ViewProps {
   ref?: Ref<AgentWebViewRef>;
   script: string;
-  devOrigin?: string | null;
+  /** Exact origins that may open without https. */
+  insecure: string[];
   approved: string[] | null;
   onPage?(e: { nativeEvent: { url: string; loading: boolean } }): void;
   onBlocked?(e: { nativeEvent: { host: string; scheme: string } }): void;

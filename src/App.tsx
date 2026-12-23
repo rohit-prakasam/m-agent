@@ -1,11 +1,12 @@
-import { learnedFields, toJsonl, type Catalog, type DetailsRequest, checkUrl, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView, type Status } from "@b-agent/core";
+import { learnedFields, toJsonl, type Catalog, type DetailsRequest, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView, type Status } from "@b-agent/core";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BackHandler, KeyboardAvoidingView, Share, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, Keyboard, type ScrollViewInstance, type TextInputProps } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentWebView, native, type AgentWebViewRef } from "../modules/agent-webview";
 import { createRun, hideScreen, interrupted, openJournal, runTask, safeFetch, selfTest, vault } from "./platform";
 import { HARNESS } from "./harness.generated";
+import { isSecure, readAddress, type Address } from "./sites";
 import { openRequest } from "./open";
 import { READER } from "./reader.generated";
 import { endRun, interruptedTitle, type Interrupted } from "./resume";
@@ -13,12 +14,6 @@ import type { Settings } from "./vault";
 
 type Screen = "browser" | "model" | "details" | "history";
 const C = { bg: "#2a2a2e", card: "#3a3a40", line: "#4b4b53", text: "#f4f4f5", dim: "#b4b4bd", agent: "#a9a1ff", private: "#1f6b45", warn: "#f0c674", err: "#ffb4a9" };
-
-function toUrl(raw: string): string | null {
-  const s = raw.trim();
-  const full = /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  return checkUrl(full, { exempt: HARNESS ? [HARNESS.origin] : [] }).ok ? new URL(full).href : null;
-}
 
 /** Keeps private values out of screenshots, recordings and the recent-apps view while `on`. */
 function usePrivateScreen(on: boolean): void { useEffect(() => (on ? hideScreen() : undefined), [on]); }
@@ -50,7 +45,7 @@ export function App() {
         <View style={screen === "browser" ? s.fill : s.gone}><Browser save={save} web={web} settings={settings} problem={problem} lost={storage === "lost"} go={setScreen} /></View>
         {screen !== "browser" && <AboveKeyboard><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
           <Button label="Back" onPress={() => setScreen("browser")} />
-          {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History clearSites={async () => { await web.current?.clearData(); await web.current?.reload(); }} />}
+          {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History clearSites={async () => { await web.current?.clearData(); await save({ ...settings, sites: [] }); await web.current?.reload(); }} />}
         </ScrollView></AboveKeyboard>}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -89,6 +84,10 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
   const [view, setView] = useState<RunView | null>(null);
   const [approved, setApproved] = useState<string[] | null>(null);
   const [err, setErr] = useState("");
+  /** An address that needs the user's permission before it opens. */
+  const [unsafe, setUnsafe] = useState<Address | null>(null);
+  const sites = useMemo(() => [...settings.sites, ...(HARNESS ? [HARNESS.origin] : [])], [settings.sites]);
+  const ready = (u: string): boolean => { const a = readAddress(u, sites); return a !== null && a.ask === null; };
   const busy = view !== null && view.result === null;
   const ask = view?.ask;
   // The page must be visible and large enough to press when it is the user's turn.
@@ -105,9 +104,19 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
 
   useEffect(() => () => abort.current?.abort(), []);
   const visit = (raw: string): void => {
-    const u = toUrl(raw);
-    if (!u) { setErr("Enter a public https address, for example example.com."); return; }
-    setErr(""); void web.current?.load(u);
+    const a = readAddress(raw, sites);
+    setUnsafe(null);
+    if (!a) { setErr("Enter a website address, for example example.com."); return; }
+    setErr("");
+    if (a.ask) { setUnsafe(a); setOpen(true); Keyboard.dismiss(); } else void web.current?.load(a.url);
+  };
+  const allowSite = async (a: Address): Promise<void> => {
+    setUnsafe(null);
+    try { await save({ ...settings, sites: [...settings.sites.filter((x) => x !== a.ask), a.ask!].slice(-20) }); }
+    catch { setErr("The permission could not be saved. Try again."); return; }
+    // The browser view gets the new permission with the next drawing.
+    await wait(200);
+    void web.current?.load(a.url);
   };
   // The keyboard changes the height after new text was added, so both cases scroll to the newest card.
   const toEnd = (): void => { if (ask?.kind !== "details") scroll.current?.scrollToEnd({ animated: false }); };
@@ -117,7 +126,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     const site = openRequest(text);
     if (site?.address === null) { setErr("Which address? Include its ending, for example amazon.in."); return; }
     if (site) {
-      if (!toUrl(site.address)) { setErr("Only public https websites open here."); return; }
+      if (!readAddress(site.address, sites)) { setErr("This address cannot be opened."); return; }
       // A task must not start on the page that is about to be replaced.
       setUrl(""); visit(site.address);
       if (!site.rest) { setPlan(null); setView(null); setText(""); return; }
@@ -127,7 +136,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     setPlan({ text: p.text, goals: p.goals, questions: p.questions, secrets: p.secretsRemoved, kept: p.kept });
   };
   const start = async (): Promise<void> => {
-    if (!plan || !toUrl(url)) { setErr("Open a website first."); return; }
+    if (!plan || !ready(url)) { setErr("Open a website first."); return; }
     if (!HARNESS && !settings.model) { setErr("Set up a model first."); return; }
     const u = new URL(url);
     // Hides Start at once, so a second tap cannot start a second task.
@@ -175,9 +184,9 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
       <View style={s.badge}><Text style={s.badgeText}>⛨ Hidden from AI</Text></View>
     </View>
     <View style={s.fill}>
-      <AgentWebView ref={web} style={s.fill} script={READER} devOrigin={HARNESS?.origin ?? null} approved={signingIn ? null : approved}
+      <AgentWebView ref={web} style={s.fill} script={READER} insecure={sites} approved={signingIn ? null : approved}
         onPage={(e) => { const u = e.nativeEvent.url; shown.current = { url: u, loading: e.nativeEvent.loading }; const t = task.current; if (t && !e.nativeEvent.loading && t.origins.some((o) => u.startsWith(`${o}/`))) void vault.setPlace(t.runId, u).catch(() => undefined); setUrl(u); setAddress(u === "about:blank" ? "" : u.replace(/^https:\/\//, "")); }}
-        onBlocked={(e) => { setErr(`Blocked: ${e.nativeEvent.host || e.nativeEvent.scheme}. ${busy ? "You have not approved this site for the task." : "Only secure websites open here."}`); setOpen(true); }} />
+        onBlocked={(e) => { setErr(`Blocked: ${e.nativeEvent.host || e.nativeEvent.scheme}. ${busy ? "You have not approved this site for the task." : "It is not secure. To open it anyway, type its full address at the top."}`); setOpen(true); }} />
       {(url === "" || url === "about:blank") && <View style={s.start}><Text style={s.startTitle}>Open a website</Text><Text style={s.startText}>Type an address at the top, for example cag.gov.in. Or ask below: “Open cag.gov.in”.</Text></View>}
     </View>
     <View style={[s.sheet, open && !userTurn && s.sheetOpen, userTurn && s.sheetTurn, ask?.kind === "takeOver" && s.sheetSmall]}>
@@ -195,12 +204,15 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
           {cut.uncertain.length > 0 && <T>The last action may have reached the site. I will check the site first and will not send it again.</T>}
           {cut.checkCart && <T>Look in your cart before you continue. The item may already be there.</T>}
           <Row><Button primary label={returning ? "Opening…" : "Continue task"} disabled={returning || problem !== ""} onPress={() => void carryOn(cut)} /><Button label="End task" disabled={returning} onPress={() => void openJournal().then((j) => endRun(j, cut.run.runId)).then(() => setCut(null))} /></Row></Card>}
-        {!plan && !cut && <T dim>Open a website, then say what to do. You press the final button.</T>}
+        {unsafe && !busy && <Card tone="warn"><T bold>This site is not protected</T><T>{unsafe.ask}</T>
+          <T>{isSecure(unsafe.url) ? "It is on a private network or uses an unusual port." : "It does not use https. Others on the same network can read and change what you see and send, also passwords."} Open it only if you know it.</T>
+          <Row><Button primary label="Allow this site" onPress={() => void allowSite(unsafe)} /><Button label="Do not open" onPress={() => setUnsafe(null)} /></Row></Card>}
+        {!plan && !cut && !unsafe && <T dim>Open a website, then say what to do. You press the final button.</T>}
         {plan && <View style={s.me}><T>{plan.text}</T></View>}
         {plan && plan.secrets > 0 && <Card tone="warn"><T>A password or code was removed from your request and not stored. Sign in on the site yourself.</T></Card>}
         {plan && plan.goals.length === 0 && <Card tone="ask"><T bold>I did not understand that.</T><T>I do tasks on websites. Tap an example to change it:</T><Row>{EXAMPLES.map((x) => <Button key={x} label={x} onPress={() => { setText(x); setPlan(null); }} />)}</Row></Card>}
         {plan && plan.goals.length > 0 && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
-        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{url === "" && <T>Open a website first. Type its address at the top.</T>}{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
+        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{url !== "" && url !== "about:blank" && !isSecure(url) && <T err>This site has no https. Others on the network can read what is sent.</T>}{url === "" && <T>Open a website first. Type its address at the top.</T>}{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
         {err !== "" && <T err>{err}</T>}
         {view && !userTurn && ask?.kind !== "details" && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
         {view && view.notices.length > 0 && <Card tone="warn"><T>This page contains text that tries to instruct the AI. It was withheld.</T>{view.notices.slice(0, 3).map((n) => <T dim key={n}>“{n.slice(0, 200)}”</T>)}</Card>}

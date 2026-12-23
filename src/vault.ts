@@ -1,7 +1,9 @@
 import type { ModelConfig, PrivacyMode } from "@b-agent/core";
 
-export interface Settings { readonly model: ModelConfig | null; readonly details: Readonly<Record<string, string>>; readonly privacyMode: PrivacyMode }
-export const EMPTY: Settings = { model: null, details: {}, privacyMode: "strict" };
+export interface Settings { readonly model: ModelConfig | null; readonly details: Readonly<Record<string, string>>; readonly privacyMode: PrivacyMode;
+  /** Sites without https or on a private network that the user allowed, as exact origins. */
+  readonly sites: readonly string[] }
+export const EMPTY: Settings = { model: null, details: {}, privacyMode: "strict", sites: [] };
 
 /** What the vault needs from the phone. Kept separate so that it can be tested on a computer. */
 export interface VaultPort {

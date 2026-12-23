@@ -163,7 +163,7 @@ async function work(run: RunRecord, input: TaskInput): Promise<void> {
   const test = HARNESS?.origin === origin ? HARNESS : null;
   const engine = new Engine({
     journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: "general",
-    privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: test ? [origin] : [], adapters: test?.adapters ?? [],
+    privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: test || input.settings.sites.includes(origin) ? [origin] : [], adapters: test?.adapters ?? [],
   });
   const result = await engine.run(run.runId, input.signal);
   input.change((v) => ({ ...v, result, ask: null }));

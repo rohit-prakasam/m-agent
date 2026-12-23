@@ -25,6 +25,31 @@ appId: com.malwareandmasala.mnm
 - inputText: "Open http://127.0.0.1:4173/courses"
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "Only public https websites open here\\."
+    visible: "This site is not protected"
     timeout: 20000
+- assertNotVisible: ".*Machine Learning.*"
+- tapOn: "Do not open"
+- assertNotVisible: ".*Machine Learning.*"
+- tapOn: "Request"
+- inputText: "Open http://127.0.0.1:4173/courses"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Allow this site"
+    timeout: 20000
+- tapOn: "Allow this site"
+- extendedWaitUntil:
+    visible: ".*Machine Learning.*"
+    timeout: 60000
+# The permission is saved.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Open a website"
+    timeout: 60000
+- tapOn: "Request"
+- inputText: "Open http://127.0.0.1:4173/courses"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*Machine Learning.*"
+    timeout: 60000
 - takeScreenshot: store

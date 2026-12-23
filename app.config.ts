@@ -1,6 +1,6 @@
 import type { ExpoConfig } from "expo/config";
 
-// Test builds open a test page on the computer. Store builds never allow plain HTTP.
+// Android allows http here. The app itself opens only the http sites that the user allowed, one by one.
 const test = process.env.MNM_TEST === "1";
 
 const config: ExpoConfig = {
@@ -18,6 +18,6 @@ const config: ExpoConfig = {
     permissions: ["android.permission.INTERNET"],
     blockedPermissions: ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.VIBRATE", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT"],
   },
-  plugins: ["expo-sqlite", "expo-status-bar", ["expo-secure-store", { configureAndroidBackup: false }], "./plugins/with-no-transfer.js", ...(test ? ["./plugins/with-webview-debug.js"] : []), ["expo-build-properties", { android: { minSdkVersion: 29, usesCleartextTraffic: test } }]],
+  plugins: ["expo-sqlite", "expo-status-bar", ["expo-secure-store", { configureAndroidBackup: false }], "./plugins/with-no-transfer.js", ...(test ? ["./plugins/with-webview-debug.js"] : []), ["expo-build-properties", { android: { minSdkVersion: 29, usesCleartextTraffic: true } }]],
 };
 export default config;

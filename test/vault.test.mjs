@@ -17,8 +17,8 @@ const model = { provider: "groq", model: "m", apiKey: "example-key" };
 test("500 details survive a restart and are not stored in plain text", async () => {
   const p = phone(), v = new Vault(p); await v.load();
   const details = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`field${i}`, `Asha ${i}`]));
-  await v.save({ model, details, privacyMode: "standard" });
-  assert.deepEqual((await new Vault(p).load()).settings, { model, details, privacyMode: "standard" });
+  await v.save({ model, details, privacyMode: "standard", sites: ["http://192.168.1.20:8000"] });
+  assert.deepEqual((await new Vault(p).load()).settings, { model, details, privacyMode: "standard", sites: ["http://192.168.1.20:8000"] });
   assert.doesNotMatch(JSON.stringify([...p.rows, ...p.secrets]), /Asha|field1/);
 });
 test("details of version 0.1.0 move over, also when the app ends in between", async () => {
@@ -32,11 +32,11 @@ test("details of version 0.1.0 move over, also when the app ends in between", as
   }
 });
 test("a temporary failure deletes nothing, a lost key is reported", async () => {
-  const p = phone(), v = new Vault(p); await v.load(); await v.save({ model, details: { city: "Goa" }, privacyMode: "strict" });
+  const p = phone(), v = new Vault(p); await v.load(); await v.save({ model, details: { city: "Goa" }, privacyMode: "strict", sites: [] });
   p.fail = true; await assert.rejects(new Vault(p).load()); p.fail = false;
   assert.equal((await new Vault(p).load()).settings.details.city, "Goa");
   p.secrets.clear();
-  assert.deepEqual(await new Vault(p).load(), { settings: { model: null, details: {}, privacyMode: "strict" }, lost: true });
+  assert.deepEqual(await new Vault(p).load(), { settings: { model: null, details: {}, privacyMode: "strict", sites: [] }, lost: true });
 });
 test("the page address is encrypted and belongs to one task", async () => {
   const p = phone(), v = new Vault(p); await v.load(); await v.setPlace("r1", "https://a.example/x?t=secret");

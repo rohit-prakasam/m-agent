@@ -53,7 +53,7 @@ class AgentWebViewModule : Module() {
 
     View(AgentWebView::class) {
       Events("onPage", "onBlocked")
-      Prop("devOrigin") { view: AgentWebView, value: String? -> view.setDevOrigin(value) }
+      Prop("insecure") { view: AgentWebView, value: List<String> -> view.setInsecure(value) }
       Prop("approved") { view: AgentWebView, value: List<String>? -> view.setApproved(value) }
       Prop("script") { view: AgentWebView, value: String -> view.setScript(value) }
       AsyncFunction("load") { view: AgentWebView, url: String -> view.load(url) }
@@ -66,6 +66,8 @@ class AgentWebViewModule : Module() {
   }
 
   private fun post(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): Map<String, Any> {
+    // Pages may use plain http with permission. The model key never does.
+    require(url.startsWith("https://")) { "Only https" }
     val c = URL(url).openConnection() as HttpURLConnection
     try {
       c.instanceFollowRedirects = false

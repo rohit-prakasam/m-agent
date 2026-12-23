@@ -39,7 +39,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
 
   /** Read by shouldInterceptRequest, which does not run on the main thread. */
   @Volatile private var approved: Set<String>? = null
-  @Volatile private var devOrigin: String? = null
+  @Volatile private var insecure: Set<String> = emptySet()
 
   private var script: String? = null
   private var reader: JavaScriptReplyProxy? = null
@@ -62,7 +62,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
 
   private fun allowed(u: Uri): Boolean {
     val o = origin(u)
-    if (u.scheme != "https" && o != devOrigin) return false
+    if (u.scheme?.lowercase() != "https" && o !in insecure) return false
     if (!u.userInfo.isNullOrEmpty()) return false
     return approved?.contains(o) ?: true
   }
@@ -155,7 +155,8 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
     WebViewCompat.addJavaScriptOnEvent(web, source, WebViewCompat.INJECTION_EVENT_DOCUMENT_END, everywhere, world)
   }
 
-  fun setDevOrigin(value: String?) { devOrigin = value }
+  /** Sites that the user allowed to open without https. */
+  fun setInsecure(origins: List<String>) { insecure = origins.toSet() }
 
   /** null means normal browsing on any https site. */
   fun setApproved(origins: List<String>?) { approved = origins?.toSet() }
