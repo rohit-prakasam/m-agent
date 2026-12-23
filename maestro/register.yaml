@@ -1,0 +1,14 @@
+# Request, approval, proof and history.
+appId: com.malwareandmasala.mnm
+---
+- runFlow:
+    file: ask.yaml
+    env:
+      REQUEST: "Register for CS401"
+- runFlow: approve.yaml
+- takeScreenshot: register-done
+- tapOn: "History"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 20000
+- tapOn: "Back"

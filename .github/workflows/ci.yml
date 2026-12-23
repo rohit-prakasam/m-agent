@@ -20,8 +20,10 @@ jobs:
       - run: npm test
       - run: npx expo-doctor
       - run: npm run prebuild -- --no-install
-      # Plugin and library downloads sometimes fail, so fetch them with retries before the build.
-      - run: for i in 1 2 3; do ./gradlew help --no-daemon -q && break; [ $i = 3 ] && exit 1; sleep 20; done
+      # Plugin and library downloads sometimes fail. Keep them between runs, and fetch them with retries before the build.
+      - uses: actions/cache@v4
+        with: { path: "~/.gradle/caches/modules-2\n~/.gradle/wrapper", key: "gradle-${{ hashFiles('package-lock.json') }}", restore-keys: gradle- }
+      - run: for i in 1 2 3 4 5; do ./gradlew help --no-daemon -q && break; [ $i = 5 ] && exit 1; sleep $((i * 30)); done
         working-directory: android
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
         working-directory: android
@@ -35,12 +37,13 @@ jobs:
           grep -q 'dataExtractionRules' manifest.txt
           ! grep -q 'usesCleartextTraffic.*=true' manifest.txt
           ! grep -q 'debuggable.*=true' manifest.txt
+          ! grep -q 'mnm.webview.debug' manifest.txt
           ! grep -qE 'SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|ACCESSIBILITY' badging.txt
       - uses: actions/upload-artifact@v4
         with: { name: mnm-android-preview, path: android/app/build/outputs/apk/release/app-release.apk }
   device-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -59,8 +62,10 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - run: npm ci
       - run: npm run prebuild -- --no-install
-      # Plugin and library downloads sometimes fail, so fetch them with retries before the build.
-      - run: for i in 1 2 3; do ./gradlew help --no-daemon -q && break; [ $i = 3 ] && exit 1; sleep 20; done
+      # Plugin and library downloads sometimes fail. Keep them between runs, and fetch them with retries before the build.
+      - uses: actions/cache@v4
+        with: { path: "~/.gradle/caches/modules-2\n~/.gradle/wrapper", key: "gradle-${{ hashFiles('package-lock.json') }}", restore-keys: gradle- }
+      - run: for i in 1 2 3 4 5; do ./gradlew help --no-daemon -q && break; [ $i = 5 ] && exit 1; sleep $((i * 30)); done
         working-directory: android
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
         working-directory: android
@@ -69,6 +74,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - uses: actions/cache@v4
+        id: maestro
+        with: { path: ~/maestro, key: maestro-2.14.0 }
+      - name: Get Maestro
+        if: steps.maestro.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 5 -o maestro.zip https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip" | sha256sum -c
+          unzip -q maestro.zip -d ~ && rm maestro.zip
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -77,7 +91,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: adb install android/app/build/outputs/apk/release/app-release.apk && node scripts/device-test.mjs
+          script: adb install android/app/build/outputs/apk/release/app-release.apk && { node scripts/device-test.mjs; A=$?; MAESTRO=$HOME/maestro/bin/maestro node scripts/tools-test.mjs; B=$?; exit $((A | B)); }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "device-test-${{ matrix.image }}", path: test-results, if-no-files-found: ignore }

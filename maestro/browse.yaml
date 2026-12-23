@@ -1,0 +1,21 @@
+# An old WebView has no safe agent mode. Browsing works and Start stays off.
+appId: com.malwareandmasala.mnm
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Demo"
+    timeout: 60000
+- tapOn: "Demo"
+- extendedWaitUntil:
+    visible: ".*Machine Learning.*"
+    timeout: 60000
+- assertVisible: ".*does not support safe agent mode.*"
+- tapOn: "Request"
+- inputText: "Register for CS401"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible:
+      text: "Start"
+      enabled: false
+    timeout: 20000

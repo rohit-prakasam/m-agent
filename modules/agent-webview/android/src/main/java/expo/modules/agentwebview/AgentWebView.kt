@@ -2,6 +2,7 @@ package expo.modules.agentwebview
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -60,7 +61,12 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
     post { onBlocked(mapOf("host" to (u.host ?: ""), "scheme" to (u.scheme ?: ""))) }
   }
 
+  /** Only the test build has this entry, so that test tools can look at the page. */
+  private fun isTestBuild(): Boolean =
+    context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData?.getBoolean("mnm.webview.debug", false) == true
+
   private fun build(): WebView {
+    if (isTestBuild()) WebView.setWebContentsDebuggingEnabled(true)
     val view = WebView(context)
     view.settings.apply {
       javaScriptEnabled = true

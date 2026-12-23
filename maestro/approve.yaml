@@ -1,0 +1,11 @@
+# Approves on the demo portal only. On a real site a person approves.
+appId: com.malwareandmasala.mnm
+---
+- extendedWaitUntil:
+    visible: "Approve"
+    timeout: 60000
+- assertVisible: "Site: 127\\.0\\.0\\.1:4173"
+- tapOn: "Approve"
+- extendedWaitUntil:
+    visible: ".*The site confirms it.*"
+    timeout: 60000

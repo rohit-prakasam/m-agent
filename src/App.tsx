@@ -61,7 +61,7 @@ function Button({ label, onPress, primary = false, disabled = false }: { label: 
 const T = ({ children, dim, bold, err }: { children: ReactNode; dim?: boolean; bold?: boolean; err?: boolean }) => <Text style={[s.text, dim && { color: C.dim }, bold && { fontWeight: "600" }, err && { color: C.err }]} {...(err ? { accessibilityRole: "alert" as const } : {})}>{children}</Text>;
 const Card = ({ children, tone }: { children: ReactNode; tone?: "ask" | "warn" }) => <View style={[s.card, tone && { borderColor: tone === "ask" ? C.agent : C.warn }]}>{children}</View>;
 const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
-const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
+const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput testID={`field-${label}`} accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
 
 /** What to do on the page, in one line, so that the page keeps most of the screen. */
 const TURN: Partial<Record<Status, string>> = {
@@ -207,7 +207,7 @@ function DetailsForm({ r, demo, answer }: { r: DetailsRequest; demo: boolean; an
     {r.fields.map((f, i) => <View key={f.name} style={{ gap: 6 }}>{r.whole && f.page !== r.fields[i - 1]?.page && <T dim>{f.page}</T>}
       {f.options.length > 0
         ? <><T dim>{f.label}{f.required ? "" : " (optional)"}</T><Row>{f.options.map((o) => <Button key={o} label={o} primary={values[f.name] === o} onPress={() => set(f.name, values[f.name] === o ? "" : o)} />)}</Row></>
-        : <Field label={`${f.label}${f.required ? "" : " (optional)"}`} value={values[f.name] ?? ""} onChangeText={(v) => set(f.name, v)} inputMode={modes[f.format] ?? "text"} placeholder={f.format === "date" ? "YYYY-MM-DD" : ""} autoComplete="off" />}</View>)}
+        : <Field testID={`detail-${f.name}`} label={`${f.label}${f.required ? "" : " (optional)"}`} value={values[f.name] ?? ""} onChangeText={(v) => set(f.name, v)} inputMode={modes[f.format] ?? "text"} placeholder={f.format === "date" ? "YYYY-MM-DD" : ""} autoComplete="off" />}</View>)}
     {!demo && <View style={s.boxRow}><View style={s.fill}><T>Save encrypted on this phone for next time</T></View><Switch accessibilityLabel="Save encrypted for next time" value={keep} onValueChange={setKeep} /></View>}
     <Row><Button primary label="Continue" disabled={missing} onPress={() => answer({ values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()] as const).filter(([, v]) => v !== "")), save: keep })} /><Button label="Stop task" onPress={() => answer(null)} /></Row>
   </Card>;

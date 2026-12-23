@@ -1,0 +1,27 @@
+# The first page of a form asks for its own fields, then the next page opens.
+appId: com.malwareandmasala.mnm
+---
+- runFlow:
+    file: ask.yaml
+    env:
+      REQUEST: "fill the admission form"
+- extendedWaitUntil:
+    visible:
+      id: "detail-fullName"
+    timeout: 60000
+- tapOn:
+    id: "detail-fullName"
+- inputText: "Asha"
+- scrollUntilVisible:
+    element:
+      id: "detail-email"
+- tapOn:
+    id: "detail-email"
+- inputText: "asha@example.com"
+- scrollUntilVisible:
+    element: "Continue"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible:
+      id: "detail-phone|detail-mobileNumber"
+    timeout: 60000

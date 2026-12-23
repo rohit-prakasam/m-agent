@@ -8,7 +8,7 @@ Work list for the Android developer. Read [Part 1 of the core plan](https://gith
 |---|---|
 | Course registration with approval and proof | Any real website or physical phone |
 | Pause in the background, clear website data | PII endpoint |
-| Browse-only mode on an old WebView | Playwright and Maestro tests |
+| Browse-only mode on an old WebView | Three green pipeline runs in a row |
 | Written, device test running: nine-page form twice, continuing after Android ends the app, encrypted details | Sign-in steps on a real site |
 | Main-page block for sites outside the task | New windows, files, downloads and app drafts |
 | | Release signing |
@@ -62,8 +62,9 @@ These tools run on a computer or in the pipeline. They are never part of the app
 | Maestro | Taps the app's own screens: request, approval, details, history. Replaces the coordinate taps in `scripts/device-test.mjs`. |
 | Appium | Fallback, only if Maestro cannot cover a needed step. |
 
-- Playwright needs WebView debugging. Turn it on only in the test build. The pipeline must fail if a store build has it.
-- First prove one task with each tool on both emulators. Keep the current adb test until the new tests cover the same steps.
+- `scripts/tools-test.mjs` runs both tools together. Maestro flows are in `maestro/`. After a flow, Playwright checks the page, and the demo portal shows what was received.
+- Playwright needs WebView debugging. Only the test build has it. The pipeline fails if a store build has it.
+- Keep the adb test until the new tests cover the same steps. It still covers the nine-page form twice and the end of the app right after sending.
 - The test tool may press Approve only on the demo portal. On a real site, a person presses it.
 
 ## Scenarios to prove on Android

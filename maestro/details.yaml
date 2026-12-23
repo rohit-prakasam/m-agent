@@ -1,0 +1,30 @@
+# A saved detail survives a restart and can be deleted.
+appId: com.malwareandmasala.mnm
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 60000
+- tapOn: "Details"
+- tapOn:
+    id: "field-Name"
+- inputText: "Email"
+- tapOn:
+    id: "field-Value"
+- inputText: "asha@example.com"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Delete Email"
+    timeout: 20000
+- assertNotVisible: "asha@example.com"
+- launchApp
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 60000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "a••••om"
+    timeout: 20000
+- tapOn: "Delete Email"
+- assertNotVisible: "a••••om"

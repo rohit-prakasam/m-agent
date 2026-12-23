@@ -1,0 +1,19 @@
+# Android ends the app during an approval. The task continues and is done once.
+appId: com.malwareandmasala.mnm
+---
+- runFlow:
+    file: ask.yaml
+    env:
+      REQUEST: "Register for CS401"
+- extendedWaitUntil:
+    visible: "Approve"
+    timeout: 60000
+- pressKey: Home
+- killApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "A task was cut off"
+    timeout: 60000
+- tapOn: "Continue task"
+- runFlow: approve.yaml
