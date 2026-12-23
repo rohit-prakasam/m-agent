@@ -19,6 +19,9 @@ jobs:
       - run: npm run typecheck
       - run: npx expo-doctor
       - run: npm run prebuild -- --no-install
+      # Plugin and library downloads sometimes fail, so fetch them with retries before the build.
+      - run: for i in 1 2 3; do ./gradlew help --no-daemon -q && break; [ $i = 3 ] && exit 1; sleep 20; done
+        working-directory: android
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
         working-directory: android
       - name: Check the merged manifest
@@ -54,6 +57,9 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - run: npm ci
       - run: npm run prebuild -- --no-install
+      # Plugin and library downloads sometimes fail, so fetch them with retries before the build.
+      - run: for i in 1 2 3; do ./gradlew help --no-daemon -q && break; [ $i = 3 ] && exit 1; sleep 20; done
+        working-directory: android
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
         working-directory: android
       - name: Allow hardware acceleration
