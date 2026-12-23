@@ -77,7 +77,7 @@ export const safeFetch: FetchLike = async (url, init) => {
   const signal = init.signal;
   if (signal?.aborted) throw new Error("aborted");
   const aborted = new Promise<never>((_ok, no) => signal?.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
-  const r = await Promise.race([native.postJson(url, init.headers as Record<string, string>, init.body as string, DEFAULT_LIMITS.modelTimeoutMs), aborted]);
+  const r = await Promise.race([native.postJson(url, init.headers as Record<string, string>, init.body as string, DEFAULT_LIMITS.modelTimeoutMs + 5000), aborted]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => JSON.parse(r.body) as unknown } as Response;
 };
 
