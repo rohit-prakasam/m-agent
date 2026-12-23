@@ -20,6 +20,7 @@ interface Props extends ViewProps {
 interface NativeApi {
   isSupported(): boolean;
   hardenWindow(): Promise<void>;
+  setPrivate(on: boolean): Promise<void>;
   postJson(url: string, headers: Record<string, string>, body: string, timeoutMs: number): Promise<{ status: number; body: string }>;
 }
 

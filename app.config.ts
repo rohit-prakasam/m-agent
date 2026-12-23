@@ -18,7 +18,7 @@ const config: ExpoConfig = {
     permissions: ["android.permission.INTERNET"],
     blockedPermissions: ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.VIBRATE", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT"],
   },
-  plugins: ["expo-sqlite", "expo-status-bar", ["expo-secure-store", { configureAndroidBackup: true }], ["expo-build-properties", { android: { minSdkVersion: 29, usesCleartextTraffic: demo } }]],
+  plugins: ["expo-sqlite", "expo-status-bar", ["expo-secure-store", { configureAndroidBackup: false }], "./plugins/with-no-transfer.js", ["expo-build-properties", { android: { minSdkVersion: 29, usesCleartextTraffic: demo } }]],
   extra: { demoOrigin: demo ? "http://127.0.0.1:4173" : null },
 };
 export default config;

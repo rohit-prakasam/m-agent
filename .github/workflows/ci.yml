@@ -17,6 +17,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npx expo-doctor
       - run: npm run prebuild -- --no-install
       # Plugin and library downloads sometimes fail, so fetch them with retries before the build.
@@ -31,6 +32,7 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -E "package:|dkVersion|uses-permission" | tee badging.txt
           "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml > manifest.txt
           grep -q 'allowBackup.*=false' manifest.txt
+          grep -q 'dataExtractionRules' manifest.txt
           ! grep -q 'usesCleartextTraffic.*=true' manifest.txt
           ! grep -q 'debuggable.*=true' manifest.txt
           ! grep -qE 'SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|ACCESSIBILITY' badging.txt

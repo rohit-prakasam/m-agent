@@ -8,8 +8,8 @@ Work list for the Android developer. Read [Part 1 of the core plan](https://gith
 |---|---|
 | Course registration with approval and proof | Any real website or physical phone |
 | Pause in the background, clear website data | PII endpoint |
-| First page of a multi-page form | **Second page: the device test fails here (C-01)** |
-| Browse-only mode on an old WebView | Continuing after Android ends the app |
+| Browse-only mode on an old WebView | Playwright and Maestro tests |
+| Written, device test running: nine-page form twice, continuing after Android ends the app, encrypted details | Sign-in steps on a real site |
 | Main-page block for sites outside the task | New windows, files, downloads and app drafts |
 | | Release signing |
 
@@ -18,14 +18,14 @@ Work list for the Android developer. Read [Part 1 of the core plan](https://gith
 | ID | Build | Needs | Done when |
 |---|---|---|---|
 | A-01 | **Green device test.** Take the C-01 fix. Retry a failed Gradle download in the pipeline. | C-01 | Both emulators pass three times in a row. The test completes all nine pages, twice. |
-| A-02 | **Ended by Android.** Save the task state. After a restart, show the last safe step and check any uncertain action first. | None | Ending the process at every step never repeats or hides an action. |
+| A-02 | **Ended by Android.** Save the task state. After a restart, show the last safe step and check any uncertain action first. | None | Ending the process at every step never repeats or hides an action. `test/resume.test.mjs` ends the app at every journal write. |
 | A-03 | **PII endpoint.** Settings, consent, status in the sheet and the HTTPS client. | C-04 | See [PII endpoint on Android](#pii-endpoint-on-android). |
-| A-04 | **Your turn.** Login, code, CAPTCHA and seat steps with a large page area, a short instruction and Resume. Keep the session after switching to a message app for a code. | None | Scenarios 4, 5, 7 and 11 resume at the same page. Nothing the user types is read. |
+| A-04 | **Your turn.** Login, code, CAPTCHA and seat steps with a large page area, a short instruction and Resume. Keep the session after switching to a message app for a code. | None | Scenarios 4, 5, 7 and 11 resume at the same page. Nothing the user types is read. The page may move to another secure site only while the user signs in. |
 | A-05 | **New windows.** Keep a page that opens a new window inside the task, with Back to the earlier page. At most five. | C-03 | Scenarios 2, 6 and 14 continue in the new page. |
 | A-06 | **Several sites and choices.** Ask for each new site. Cards for seats, slots, substitutes, extras and price changes. | C-03, C-07, C-08 | Scenarios 9 and 14 finish. Every price increase asks again. |
 | A-07 | **Mail and calendar drafts.** Open the phone's app with a prepared draft after a tap. | C-02, C-03 | Scenarios 3 and 12 open a correct draft. The app reports "draft opened", never "sent" or "saved". |
 | A-08 | **Files and payment links.** System file picker, downloads up to 25 MB and UPI links. Each needs a tap that names the file or payee. | C-03 | Scenario 13 accepts a chosen resume. No storage permission is requested. A UPI link never opens by itself. |
-| A-09 | **Saved data.** Keep the key in Keystore and move details to an encrypted table, so many forms can be saved. Hide details from screenshots and the recent-apps view. | None | 500 saved details load correctly. Data from version 0.1.0 opens after an update. Backup contains nothing. |
+| A-09 | **Saved data.** Keep the key in Keystore and move details to an encrypted table, so many forms can be saved. Hide details from screenshots and the recent-apps view. | None | 500 saved details load correctly. Data from version 0.1.0 opens after an update. Backup contains nothing. **Open:** the task history (`journal.db`) is private to the app and never backed up, but it is not encrypted. It can hold a name or phone number from a request. |
 | A-10 | **Phone quality.** TalkBack, 200% text, small screens, landscape, keyboard and slow or lost network. | A-04, A-06 | No critical accessibility defect is open. A lost network never causes a repeat. |
 | A-11 | **Lab build.** A separate build for the organizer's portal, which uses plain HTTP on a private address. Address and team code are entered at build or run time. | C-10 | Scenarios 15 and 18 pass on the portal. The store build still refuses plain HTTP and private addresses. |
 | A-12 | **Real phones.** Android 10 to 17, at least three makers, one with 4 GB of memory. | A-01 to A-08 | A 2,000-element page is read in under one second. Stop works in under 500 ms. No crash in 200 tasks. |

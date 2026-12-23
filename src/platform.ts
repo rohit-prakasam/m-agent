@@ -1,6 +1,6 @@
 import {
   createUserPort, demoPortalAdapter, detect, digest, Engine, Journal, newRun, parseRequest, redact, SqliteBackend, Stopped, createPlanner, scriptedPlanner, checkUrl, DEFAULT_LIMITS,
-  type ChangeView, type Driver, type FetchLike, type Goal, type ModelConfig, type PrivacyMode, type Snapshot,
+  type ChangeView, type Driver, type FetchLike, type Goal, type RunRecord, type Snapshot,
 } from "@b-agent/core";
 import type { PageReader } from "@b-agent/core/page-reader";
 import Constants from "expo-constants";
@@ -9,6 +9,8 @@ import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
 import { AppState } from "react-native";
 import { native, type AgentWebViewRef } from "../modules/agent-webview";
+import { findInterrupted, keepResults, type Interrupted } from "./resume";
+import { Vault, type Settings } from "./vault";
 
 export const DEMO_ORIGIN = (Constants.expoConfig?.extra?.demoOrigin as string | null | undefined) ?? null;
 
@@ -26,22 +28,35 @@ export function selfTest(): boolean {
   } catch { return false; }
 }
 
-// ---- encrypted settings (Android Keystore)
+// ---- encrypted settings and details
 
-export interface Settings { readonly model: ModelConfig | null; readonly details: Readonly<Record<string, string>>; readonly privacyMode: PrivacyMode }
-export const EMPTY: Settings = { model: null, details: {}, privacyMode: "strict" };
-const KEY = "mnm.settings.v1";
-export async function loadSettings(): Promise<Settings> {
-  try {
-    const raw = await SecureStore.getItemAsync(KEY);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Settings) } : EMPTY;
-  } catch {
-    // The Keystore key is gone, for example after a restore. The data cannot be read again.
-    await SecureStore.deleteItemAsync(KEY).catch(() => undefined);
-    return EMPTY;
-  }
+const aad = (name: string): Uint8Array => new TextEncoder().encode(name);
+// A separate file: the journal keeps its own transactions open on its connection.
+let vaultDb: Promise<SQLite.SQLiteDatabase> | null = null;
+const rows = (): Promise<SQLite.SQLiteDatabase> => (vaultDb ??= (async () => {
+  const db = await SQLite.openDatabaseAsync("vault.db");
+  await db.execAsync("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON; CREATE TABLE IF NOT EXISTS vault (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) WITHOUT ROWID;");
+  return db;
+})().catch((e: unknown) => { vaultDb = null; throw e; }));
+
+export const vault = new Vault({
+  secret: (n) => SecureStore.getItemAsync(n),
+  setSecret: (n, v) => SecureStore.setItemAsync(n, v),
+  deleteSecret: (n) => SecureStore.deleteItemAsync(n),
+  row: async (n) => (await (await rows()).getFirstAsync<{ value: string }>("SELECT value FROM vault WHERE name = ?", [n]))?.value ?? null,
+  setRow: async (n, v) => { await (await rows()).runAsync("INSERT INTO vault (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", [n, v]); },
+  deleteRows: async () => { await (await rows()).runAsync("DELETE FROM vault"); },
+  newKey: async () => (await Crypto.AESEncryptionKey.generate(Crypto.AESKeySize.AES256)).encoded("base64"),
+  seal: async (k, n, text) => (await Crypto.aesEncryptAsync(new TextEncoder().encode(text), await Crypto.AESEncryptionKey.import(k, "base64"), { additionalData: aad(n) })).combined("base64"),
+  open: async (k, n, sealed) => new TextDecoder().decode(await Crypto.aesDecryptAsync(Crypto.AESSealedData.fromCombined(sealed), await Crypto.AESEncryptionKey.import(k, "base64"), { output: "bytes", additionalData: aad(n) })),
+});
+
+let holds = 0;
+/** Call while private values are on screen. Returns the release function. */
+export function hideScreen(): () => void {
+  if (holds++ === 0) void native.setPrivate(true);
+  return () => { if (--holds === 0) void native.setPrivate(false); };
 }
-export const saveSettings = (s: Settings): Promise<void> => SecureStore.setItemAsync(KEY, JSON.stringify(s));
 
 // ---- journal
 
@@ -117,17 +132,38 @@ export class WebViewDriver implements Driver {
   async disarm() { await this.call("(__r.disarm(), true)", 0); }
 }
 
-export async function runTask(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings; demo: boolean; view: () => AgentWebViewRef | null; signal: AbortSignal; change: ChangeView; saveDetails(d: Readonly<Record<string, string>>): Promise<void> }): Promise<void> {
+export interface TaskInput { resumed: boolean; settings: Settings; view: () => AgentWebViewRef | null; signal: AbortSignal; change: ChangeView; saveDetails(d: Readonly<Record<string, string>>): Promise<void> }
+
+/** The task that this process is working on. A task that is not listed here was cut off. */
+let current: Promise<unknown> = Promise.resolve();
+export const interrupted = async (): Promise<Interrupted | null> => { await current.catch(() => undefined); return findInterrupted(await openJournal()); };
+
+export const usesDemo = (run: RunRecord): boolean => run.versions["planner"] === "demo";
+
+export async function createRun(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings; demo: boolean }): Promise<RunRecord> {
+  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: input.demo ? "demo" : `${input.settings.model!.provider}/${input.settings.model!.model}`, now: Date.now() });
+  await (await openJournal()).saveRun(run);
+  return run;
+}
+
+/** Runs a new task, or continues one that was cut off. Uncertain actions are checked before anything else. */
+export function runTask(run: RunRecord, input: TaskInput): Promise<void> {
+  const task = work(run, input);
+  current = task;
+  return task;
+}
+async function work(run: RunRecord, input: TaskInput): Promise<void> {
   const j = await openJournal();
-  const planner = input.demo ? scriptedPlanner() : createPlanner(input.settings.model!, { fetch: safeFetch });
-  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: planner.name, now: Date.now() });
-  await j.saveRun(run);
+  const demo = usesDemo(run);
+  if (input.resumed) { await keepResults(j, run.runId); await j.log(run.runId, "continued_after_restart"); }
+  const planner = demo ? scriptedPlanner() : createPlanner(input.settings.model!, { fetch: safeFetch });
   let details = input.settings.details;
-  const user = createUserPort(input.change, input.signal, input.demo ? undefined : async (v) => { details = { ...details, ...v }; await input.saveDetails(details); });
-  const isDemo = input.origin === DEMO_ORIGIN;
+  const user = createUserPort(input.change, input.signal, demo ? undefined : async (v) => { details = { ...details, ...v }; await input.saveDetails(details); });
+  const origin = run.origins[0]!;
+  const isDemo = origin === DEMO_ORIGIN;
   const engine = new Engine({
     journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: "general",
-    privacyMode: input.settings.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: isDemo ? [input.origin] : [], adapters: isDemo ? [demoPortalAdapter(input.origin)] : [],
+    privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: isDemo ? [origin] : [], adapters: isDemo ? [demoPortalAdapter(origin)] : [],
   });
   const result = await engine.run(run.runId, input.signal);
   input.change((v) => ({ ...v, result, ask: null }));

@@ -6,6 +6,7 @@
   "scripts": {
     "reader": "node scripts/build-reader.mjs",
     "typecheck": "npm run reader && tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
     "android": "npm run reader && expo run:android",
     "prebuild": "npm run reader && expo prebuild -p android --clean"
   },

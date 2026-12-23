@@ -1,5 +1,8 @@
 package expo.modules.agentwebview
 
+import android.os.Build
+import android.view.WindowManager
+import android.webkit.CookieManager
 import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Coroutine
@@ -23,10 +26,22 @@ class AgentWebViewModule : Module() {
       WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)
     }
 
-    /** Ignores touches while another app's window covers this one. */
+    /** Ignores touches while another app's window covers this one, and keeps pages out of the recent-apps view. */
     AsyncFunction("hardenWindow") {
-      appContext.currentActivity?.window?.decorView?.filterTouchesWhenObscured = true
+      val activity = appContext.currentActivity
+      activity?.window?.decorView?.filterTouchesWhenObscured = true
+      if (Build.VERSION.SDK_INT >= 33) activity?.setRecentsScreenshotEnabled(false)
     }.runOnQueue(Queues.MAIN)
+
+    /** Blocks screenshots, screen recording and the recent-apps picture while private values are on screen. */
+    AsyncFunction("setPrivate") { on: Boolean ->
+      val window = appContext.currentActivity?.window
+      if (on) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    // Android may end the app at any time after this. Saved cookies keep the user signed in.
+    OnActivityEntersBackground { CookieManager.getInstance().flush() }
 
     /**
      * Sends a model request. React Native's fetch cannot refuse redirects, and a

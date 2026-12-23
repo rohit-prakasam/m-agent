@@ -101,6 +101,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
       }
 
       override fun onPageFinished(v: WebView, url: String) {
+        CookieManager.getInstance().flush()
         onPage(mapOf("url" to url, "loading" to false))
       }
 
