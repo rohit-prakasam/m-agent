@@ -30,3 +30,5 @@ Set `MNM_TEST=1` before `prebuild` for a test build that can open the test page 
 - CI builds are signed with a public debug key. Do not distribute them.
 
 The production plan and open work are in [PLAN.md](PLAN.md).
+
+The full technical document for all three projects is [word_for_presention.md](https://github.com/rohit-prakasam/b-agent/blob/feat/v1/word_for_presention.md).
