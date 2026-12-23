@@ -69,7 +69,11 @@ try {
   await find(/M&M/, 60_000);
   shot("start");
   // A saved detail survives a restart, so the encryption works on this device.
-  for (let i = 0; ; i++) { await tap(/\| Details$/); try { await find(/\| Value$/, 10_000); break; } catch (e) { if (i === 2) throw e; } }
+  // A fresh emulator can ignore taps for a while.
+  for (let i = 0; ; i++) {
+    await tap(/\| Details$/);
+    try { await find(/\| Value$/, 10_000); break; } catch (e) { console.log(adb("shell", "dumpsys window | grep mCurrentFocus")); if (i === 9) throw e; }
+  }
   await tap(/\| Name$/); await type("Nick name");
   await tap(/\| Value$/); await type("Asha Example");
   await tap(/\| Add$/); await find(/Delete Nick name/);

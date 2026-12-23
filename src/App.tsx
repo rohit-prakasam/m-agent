@@ -2,7 +2,7 @@ import { learnedFields, toJsonl, type Catalog, type DetailsRequest, checkUrl, go
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BackHandler, KeyboardAvoidingView, Share, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance, type TextInputProps } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentWebView, native, type AgentWebViewRef } from "../modules/agent-webview";
 import { createRun, DEMO_ORIGIN, hideScreen, interrupted, openJournal, runTask, safeFetch, selfTest, usesDemo, vault } from "./platform";
 import { READER } from "./reader.generated";
@@ -46,13 +46,18 @@ export function App() {
       <SafeAreaView style={[s.fill, { backgroundColor: screen === "browser" ? "#fafaf9" : C.bg }]}>
         {/* The browser stays mounted, so opening settings does not lose the page. */}
         <View style={screen === "browser" ? s.fill : s.gone}><Browser save={save} web={web} settings={settings} problem={problem} lost={storage === "lost"} go={setScreen} /></View>
-        {screen !== "browser" && <KeyboardAvoidingView style={s.fill} behavior="padding"><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+        {screen !== "browser" && <AboveKeyboard><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
           <Button label="Back" onPress={() => setScreen("browser")} />
           {screen === "model" ? <ModelScreen settings={settings} save={save} done={() => setScreen("browser")} /> : screen === "details" ? <Details settings={settings} save={save} /> : <History clearSites={async () => { await web.current?.clearData(); await web.current?.reload(); }} />}
-        </ScrollView></KeyboardAvoidingView>}
+        </ScrollView></AboveKeyboard>}
       </SafeAreaView>
     </SafeAreaProvider>
   );
+}
+
+/** The view measures from its parent, which starts below the status bar. Without the offset the keyboard covers the last row. */
+function AboveKeyboard({ children }: { children: ReactNode }) {
+  return <KeyboardAvoidingView style={s.fill} behavior="padding" keyboardVerticalOffset={useSafeAreaInsets().top}>{children}</KeyboardAvoidingView>;
 }
 
 function Button({ label, onPress, primary = false, disabled = false }: { label: string; onPress(): void; primary?: boolean; disabled?: boolean }) {
@@ -148,7 +153,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     answer(true); setReturning(false);
   };
 
-  return <KeyboardAvoidingView style={s.fill} behavior="padding">
+  return <AboveKeyboard>
     <View style={s.bar}>
       <Pressable accessibilityRole="button" accessibilityLabel="Page back" onPress={() => void web.current?.back()} style={s.barButton}><Text style={s.barText}>‹</Text></Pressable>
       <TextInput accessibilityLabel="Address" style={s.address} value={address} onChangeText={setAddress} onSubmitEditing={() => visit(address)} editable={!busy} placeholder="Enter a website" placeholderTextColor="#666" autoCapitalize="none" autoCorrect={false} inputMode="url" returnKeyType="go" selectTextOnFocus />
@@ -193,7 +198,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
         <View style={s.boxRow}><T dim>{demo ? "Demo, no AI" : settings.model ? settings.model.model : "No model"}</T><Button primary label="Send" onPress={send} disabled={!text.trim()} /></View>
       </View>}
     </View>
-  </KeyboardAvoidingView>;
+  </AboveKeyboard>;
 }
 
 function DetailsForm({ r, demo, answer }: { r: DetailsRequest; demo: boolean; answer(v: { values: Record<string, string>; save: boolean } | null): void }) {
