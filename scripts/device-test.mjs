@@ -128,8 +128,16 @@ try {
     same("Reading sends nothing", posts(), []);
     shot("answer");
 
+    // A file of the site is saved without a question, and its name is shown.
+    await openSite("/hall-ticket", /Your hall ticket is ready/);
+    await ask("Download my hall ticket");
+    await find(/^Saved file: hall-ticket/, 60_000);
+    if (!/hall-ticket/.test(adb("shell", "ls", "/sdcard/Download"))) throw new Error("The file is not in Downloads");
+
     // First time: each page asks for its own fields.
     portal.log.length = 0;
+    // The page before has a planted form on it.
+    await openSite();
     await ask("fill the admission form");
     for (const [n, page] of FORM.entries()) {
       await sheetFind(new RegExp(page[0][2] ? `^${page[0][0]}` : `\\| ${page[0][0]}$`));
@@ -180,7 +188,7 @@ try {
     else { await tap(/\| History$/); await find(/^Done \|/); }
     same("After the uncertain action", posts(), [["/register", "CS401L"]]);
     console.log(`Uncertain action: ${cut ? "continued and checked" : "already finished"}.`);
-    console.log("RESULT agent: registration, background pause, clear data, a course question, the nine-page form twice and two restarts passed.");
+    console.log("RESULT agent: registration, background pause, clear data, a course question, a download, the nine-page form twice and two restarts passed.");
   }
 } catch (e) {
   console.log(adb("logcat", "-d", "-s", "ReactNativeJS:*", "AndroidRuntime:E").split("\n").slice(-60).join("\n"));

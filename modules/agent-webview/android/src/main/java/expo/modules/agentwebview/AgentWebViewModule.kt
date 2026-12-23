@@ -57,6 +57,7 @@ class AgentWebViewModule : Module() {
       Prop("approved") { view: AgentWebView, value: List<String>? -> view.setApproved(value) }
       Prop("script") { view: AgentWebView, value: String -> view.setScript(value) }
       AsyncFunction("load") { view: AgentWebView, url: String -> view.load(url) }
+      AsyncFunction("downloaded") { view: AgentWebView -> view.downloaded() }
       AsyncFunction("back") { view: AgentWebView -> view.back() }
       AsyncFunction("reload") { view: AgentWebView -> view.reload() }
       AsyncFunction("run") { view: AgentWebView, source: String, promise: Promise -> view.run(source, promise) }

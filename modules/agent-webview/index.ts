@@ -4,6 +4,8 @@ import type { ViewProps } from "react-native";
 
 export interface AgentWebViewRef {
   load(url: string): Promise<void>;
+  /** Name of the file saved since the last call, or null. */
+  downloaded(): Promise<string | null>;
   back(): Promise<void>;
   reload(): Promise<void>;
   run(source: string): Promise<string | null>;

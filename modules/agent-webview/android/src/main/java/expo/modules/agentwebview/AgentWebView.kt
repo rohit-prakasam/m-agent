@@ -1,11 +1,14 @@
 package expo.modules.agentwebview
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.MediaStore
 import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -24,9 +27,13 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 private const val WORLD = "mnm"
 private const val PORT = "mnmPort"
+private const val MAX_FILE = 50_000_000L
 
 /**
  * One browser view. The page reader runs in an isolated script world that the
@@ -45,6 +52,8 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
   private var reader: JavaScriptReplyProxy? = null
   /** Scripts whose answer has not arrived. Main thread only. */
   private val running = LinkedHashSet<Promise>()
+  /** Name of the last file that a page saved. Asking for it clears it. */
+  @Volatile private var saved: String? = null
   private var web: WebView = build()
 
   /** WebView drops the answer of a script when its page goes away, so the caller would wait forever. */
@@ -65,6 +74,59 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
     if (u.scheme?.lowercase() != "https" && o !in insecure) return false
     if (!u.userInfo.isNullOrEmpty()) return false
     return approved?.contains(o) ?: true
+  }
+
+  fun downloaded(): String? { val name = saved; saved = null; return name }
+
+  /** Saves a file from a site to the Downloads folder. A redirect could carry the sign-in to another site, so it is refused. */
+  private fun save(url: String, agent: String?, disposition: String?, type: String?) {
+    val u = Uri.parse(url)
+    if (!allowed(u)) { blocked(u); return }
+    val cookie = CookieManager.getInstance().getCookie(url)
+    val files = context.applicationContext.contentResolver
+    thread {
+      var entry: Uri? = null
+      try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+          c.instanceFollowRedirects = false
+          c.connectTimeout = 20_000
+          c.readTimeout = 30_000
+          if (cookie != null) c.setRequestProperty("Cookie", cookie)
+          if (agent != null) c.setRequestProperty("User-Agent", agent)
+          check(c.responseCode == 200) { "No file" }
+          val mime = (type ?: c.contentType ?: "").substringBefore(';').trim().ifEmpty { "application/octet-stream" }
+          val name = URLUtil.guessFileName(url, disposition, mime)
+          val made = files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+          })
+          entry = made
+          checkNotNull(made) { "No storage" }
+          var total = 0L
+          c.inputStream.use { input ->
+            checkNotNull(files.openOutputStream(made)).use { out ->
+              val buffer = ByteArray(16_384)
+              while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                total += n
+                check(total <= MAX_FILE) { "File is too large" }
+                out.write(buffer, 0, n)
+              }
+            }
+          }
+          check(total > 0) { "Empty file" }
+          files.update(made, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+          entry = null
+          saved = name
+        } finally { c.disconnect() }
+      } catch (e: Exception) {
+        // A part of a file is worse than none.
+        entry?.let { runCatching { files.delete(it, null, null) } }
+      }
+    }
   }
 
   private fun blocked(u: Uri) {
@@ -92,6 +154,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
       setSupportMultipleWindows(false)
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+    view.setDownloadListener { url, agent, disposition, type, _ -> save(url, agent, disposition, type) }
     view.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
         if (!r.isForMainFrame || allowed(r.url)) return false

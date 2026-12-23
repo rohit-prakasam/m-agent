@@ -1,5 +1,5 @@
 import {
-  createUserPort, detect, digest, Engine, Journal, newRun, parseRequest, redact, SqliteBackend, Stopped, createPlanner, checkUrl, DEFAULT_LIMITS,
+  createUserPort, detect, digest, Engine, Journal, newRun, parseRequest, profileFor, redact, SqliteBackend, Stopped, createPlanner, checkUrl, DEFAULT_LIMITS,
   type ChangeView, type Driver, type FetchLike, type Goal, type RunRecord, type Snapshot,
 } from "@b-agent/core";
 import type { PageReader } from "@b-agent/core/page-reader";
@@ -132,6 +132,7 @@ export class WebViewDriver implements Driver {
       throw e;
     }
   }
+  async downloaded() { return (await this.view()?.downloaded()) ?? null; }
   async disarm() { await this.call("(__r.disarm(), true)", { waitMs: 0, again: false }); }
 }
 
@@ -142,7 +143,7 @@ let current: Promise<unknown> = Promise.resolve();
 export const interrupted = async (): Promise<Interrupted | null> => { await current.catch(() => undefined); return findInterrupted(await openJournal()); };
 
 export async function createRun(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings }): Promise<RunRecord> {
-  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: HARNESS ? "test" : `${input.settings.model!.provider}/${input.settings.model!.model}`, now: Date.now() });
+  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: profileFor(input.startUrl), privacyMode: input.settings.privacyMode, planner: HARNESS ? "test" : `${input.settings.model!.provider}/${input.settings.model!.model}`, now: Date.now() });
   await (await openJournal()).saveRun(run);
   return run;
 }
@@ -162,7 +163,7 @@ async function work(run: RunRecord, input: TaskInput): Promise<void> {
   const origin = run.origins[0]!;
   const test = HARNESS?.origin === origin ? HARNESS : null;
   const engine = new Engine({
-    journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: "general",
+    journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: run.profile,
     privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: test || input.settings.sites.includes(origin) ? [origin] : [], adapters: test?.adapters ?? [],
   });
   const result = await engine.run(run.runId, input.signal);
