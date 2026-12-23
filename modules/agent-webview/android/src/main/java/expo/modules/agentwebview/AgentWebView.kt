@@ -43,7 +43,17 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
 
   private var script: String? = null
   private var reader: JavaScriptReplyProxy? = null
+  /** Scripts whose answer has not arrived. Main thread only. */
+  private val running = LinkedHashSet<Promise>()
   private var web: WebView = build()
+
+  /** WebView drops the answer of a script when its page goes away, so the caller would wait forever. */
+  private fun pageLeft() {
+    reader = null
+    val lost = running.toList()
+    running.clear()
+    lost.forEach { it.reject(CodedException("PAGE_LEFT", "The page changed before it answered", null)) }
+  }
 
   private fun origin(u: Uri): String {
     val port = if (u.port == -1) "" else ":${u.port}"
@@ -97,7 +107,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
       }
 
       override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
-        reader = null
+        pageLeft()
         // A server redirect is not reported before it is followed, so check the result too.
         val u = Uri.parse(url)
         if (url != "about:blank" && !allowed(u)) {
@@ -115,7 +125,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
       }
 
       override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-        reader = null
+        pageLeft()
         removeView(v)
         v.destroy()
         web = build()
@@ -164,10 +174,11 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
       promise.reject(CodedException("NOT_READY", "The page is not ready", null))
       return
     }
+    running.add(promise)
     target.executeJavaScript(source, object : WebViewOutcomeReceiver<String, JavaScriptExecutionException> {
-      override fun onResult(result: String?) { promise.resolve(result) }
+      override fun onResult(result: String?) { if (running.remove(promise)) promise.resolve(result) }
       override fun onError(error: JavaScriptExecutionException) {
-        promise.reject(CodedException("SCRIPT_FAILED", "The page script failed", error))
+        if (running.remove(promise)) promise.reject(CodedException("SCRIPT_FAILED", "The page script failed", error))
       }
     })
   }
@@ -183,7 +194,7 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 
   fun release() {
-    reader = null
+    pageLeft()
     web.stopLoading()
     web.destroy()
   }

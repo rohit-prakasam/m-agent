@@ -9,6 +9,7 @@ import * as SQLite from "expo-sqlite";
 import { AppState } from "react-native";
 import { native, type AgentWebViewRef } from "../modules/agent-webview";
 import { HARNESS } from "./harness.generated";
+import { codeOf, LOST, pageCall } from "./page-call";
 import { findInterrupted, keepResults, type Interrupted } from "./resume";
 import { Vault, type Settings } from "./vault";
 
@@ -82,8 +83,6 @@ export const safeFetch: FetchLike = async (url, init) => {
 
 // ---- page access
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 /** The task pauses while the user cannot see it. */
 const inFront = (): Promise<void> => new Promise((ok) => {
   if (AppState.currentState === "active") { ok(); return; }
@@ -94,40 +93,46 @@ export class WebViewDriver implements Driver {
   readonly requestInspectable = false;
   constructor(private readonly view: () => AgentWebViewRef | null) {}
 
-  private async call<T>(expression: string, waitMs = 15_000): Promise<T> {
-    const until = Date.now() + waitMs;
-    for (;;) {
+  private call<T>(expression: string, o: { waitMs: number; again: boolean }): Promise<T> {
+    return pageCall<T>(() => {
       const view = this.view();
       if (!view) throw new Stopped("TAB_CLOSED");
-      try {
-        const raw = await view.run(`JSON.stringify(${expression})`);
-        let v: unknown = raw === null || raw === "undefined" ? null : JSON.parse(raw);
-        if (typeof v === "string") { try { v = JSON.parse(v); } catch { /* already the value */ } }
-        return v as T;
-      } catch (e) {
-        // Retry only while the page is loading. A script that started is never repeated.
-        if ((e as { code?: string }).code !== "NOT_READY" || Date.now() > until) throw e;
-        await wait(200);
-      }
-    }
+      return view.run(`JSON.stringify(${expression})`);
+    }, o);
   }
   async observe(): Promise<Snapshot> {
     await inFront();
-    const s = await this.call<Snapshot | null>("__r.snapshot()").catch(() => { throw new Stopped("PAGE_NOT_READABLE"); });
+    const s = await this.call<Snapshot | null>("__r.snapshot()", { waitMs: 25_000, again: true }).catch((e: unknown) => { throw e instanceof Stopped ? e : new Stopped("PAGE_NOT_READABLE"); });
     if (!s) throw new Stopped("PAGE_NOT_READABLE");
     return s;
   }
   async perform(v: string, r: string, a: "click" | "fill", x: string | null) {
     // Nothing was sent, so the engine reads the page again after the user returns.
     if (AppState.currentState !== "active") return "stale" as const;
-    return this.call<ReturnType<PageReader["perform"]>>(`__r.perform(...${JSON.stringify([v, r, a, x])})`, 0);
+    try { return await this.call<ReturnType<PageReader["perform"]>>(`__r.perform(...${JSON.stringify([v, r, a, x])})`, { waitMs: 0, again: false }); }
+    catch (e) {
+      // The script never started, so the engine may read the page again.
+      if (codeOf(e) === "NOT_READY") return "stale" as const;
+      // It may have run. The engine looks at the page and never presses the final button twice.
+      if (LOST.has(codeOf(e))) return "done" as const;
+      throw e;
+    }
   }
-  armPress(v: string, r: string) { return this.call<boolean>(`__r.armPress(...${JSON.stringify([v, r])})`, 0); }
+  async armPress(v: string, r: string) {
+    try { return await this.call<boolean>(`__r.armPress(...${JSON.stringify([v, r])})`, { waitMs: 0, again: false }); }
+    // The page is gone, so nothing is highlighted on it.
+    catch (e) { if (codeOf(e) === "NOT_READY" || codeOf(e) === "PAGE_LEFT") return false; throw e; }
+  }
   async pressState() {
-    try { return await this.call<ReturnType<PageReader["pressState"]>>("__r.pressState()", 0); }
-    catch (e) { if ((e as { code?: string }).code === "NOT_READY") return "none" as const; throw e; }
+    try { return await this.call<ReturnType<PageReader["pressState"]>>("__r.pressState()", { waitMs: 0, again: false }); }
+    catch (e) {
+      if (codeOf(e) === "NOT_READY" || codeOf(e) === "PAGE_LEFT") return "none" as const;
+      // A busy page is not a press.
+      if (codeOf(e) === "NO_ANSWER") return "waiting" as const;
+      throw e;
+    }
   }
-  async disarm() { await this.call("(__r.disarm(), true)", 0); }
+  async disarm() { await this.call("(__r.disarm(), true)", { waitMs: 0, again: false }); }
 }
 
 export interface TaskInput { resumed: boolean; settings: Settings; view: () => AgentWebViewRef | null; signal: AbortSignal; change: ChangeView; saveDetails(d: Readonly<Record<string, string>>): Promise<void> }

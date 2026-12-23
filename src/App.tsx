@@ -109,6 +109,8 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     if (!u) { setErr("Enter a public https address, for example example.com."); return; }
     setErr(""); void web.current?.load(u);
   };
+  // The keyboard changes the height after new text was added, so both cases scroll to the newest card.
+  const toEnd = (): void => { if (ask?.kind !== "details") scroll.current?.scrollToEnd({ animated: false }); };
   const send = (): void => {
     if (!text.trim() || busy) return;
     Keyboard.dismiss();
@@ -186,7 +188,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
       {/* Outside the scrolling part, so that a long result does not push it away. */}
       {open && !busy && <View style={s.pad}><Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} /></Row></View>}
-      {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => { if (ask?.kind !== "details") scroll.current?.scrollToEnd(); }}>
+      {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onLayout={toEnd} onContentSizeChange={toEnd}>
         {problem !== "" && <Card tone="warn"><T>{problem}</T></Card>}
         {lost && !busy && <Card tone="warn"><T>Android removed the key of your saved details, so they could not be opened. Enter them again.</T></Card>}
         {cut && !busy && <Card tone="warn"><T bold>A task was cut off</T><T>{interruptedTitle(cut)}</T><T dim>{new URL(cut.run.startUrl).host} · Last step: {cut.lastStep}</T>
