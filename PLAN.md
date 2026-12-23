@@ -52,6 +52,20 @@ The Python service cannot run on a phone, so the app connects to one that the us
 
 Done when a test stops the service at each step of a task, and a recording of model requests contains no planted name, phone number, address or ID.
 
+## Test automation
+
+These tools run on a computer or in the pipeline. They are never part of the app. In the app, our own WebView module reads and operates the page.
+
+| Tool | Use |
+|---|---|
+| Playwright for Android (experimental) | Checks the website inside the app's WebView through adb: page, fields and values received. Shares page checks with the core and extension tests. |
+| Maestro | Taps the app's own screens: request, approval, details, history. Replaces the coordinate taps in `scripts/device-test.mjs`. |
+| Appium | Fallback, only if Maestro cannot cover a needed step. |
+
+- Playwright needs WebView debugging. Turn it on only in the test build. The pipeline must fail if a store build has it.
+- First prove one task with each tool on both emulators. Keep the current adb test until the new tests cover the same steps.
+- The test tool may press Approve only on the demo portal. On a real site, a person presses it.
+
 ## Scenarios to prove on Android
 
 Required: 1, 3, 7, 12, 14, 15 and 18. Best effort: the others. Use the pass rule in the core plan. Emulator runs do not count. Record phone, Android version, WebView version, date, end status and reason for each run.
