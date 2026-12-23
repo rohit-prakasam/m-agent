@@ -1,4 +1,4 @@
-import { goalText, nameText, type EventRecord, type GoalOutcome, type Journal, type OperationRecord, type RunRecord, type Status } from "@b-agent/core";
+import { goalText, nameText, PAYMENT_OPERATIONS, type EventRecord, type GoalOutcome, type Journal, type OperationRecord, type RunRecord, type Status } from "@b-agent/core";
 
 /** States that a finished task never has. After a start of the app they mean that the task was cut off. */
 const OPEN: ReadonlySet<Status> = new Set<Status>(["RUNNING", "CHECKING", "NEEDS_LOGIN", "NEEDS_OTP", "NEEDS_CAPTCHA", "NEEDS_DETAILS", "NEEDS_APPROVAL", "NEEDS_PRESS"]);
@@ -53,7 +53,7 @@ export async function keepResults(j: Journal, runId: string): Promise<void> {
   const outcomes: Record<string, GoalOutcome> = { ...run.outcomes };
   for (const op of await j.operations(runId)) {
     if (outcomes[op.goalId]) continue;
-    if (op.state === "VERIFIED") outcomes[op.goalId] = { status: op.operation === "REACH_PAYMENT" ? "AT_PAYMENT" : "DONE", reason: "VERIFIED", evidence: [] };
+    if (op.state === "VERIFIED") outcomes[op.goalId] = { status: PAYMENT_OPERATIONS.has(op.operation) ? "AT_PAYMENT" : "DONE", reason: "VERIFIED", evidence: [] };
     if (op.state === "UNKNOWN") outcomes[op.goalId] = { status: "UNKNOWN", reason: "UNKNOWN", evidence: [] };
   }
   await j.updateRun(runId, { outcomes });
