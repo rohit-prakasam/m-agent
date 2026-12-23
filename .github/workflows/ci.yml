@@ -96,7 +96,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: adb install android/app/build/outputs/apk/release/app-release.apk && if [ "$STORE" = 1 ]; then adb reverse tcp:4173 tcp:4173; node node_modules/@b-agent/core/demo-portal/serve.mjs & $HOME/maestro/bin/maestro --platform=android test --test-output-dir=test-results maestro/store.yaml; exit $?; fi; { node scripts/device-test.mjs; A=$?; MAESTRO=$HOME/maestro/bin/maestro node scripts/tools-test.mjs; B=$?; exit $((A | B)); }
+          script: adb install android/app/build/outputs/apk/release/app-release.apk && if [ "$STORE" = 1 ]; then adb reverse tcp:4173 tcp:4173; node node_modules/@b-agent/core/demo-portal/serve.mjs > /dev/null 2>&1 & P=$!; $HOME/maestro/bin/maestro --platform=android test --test-output-dir=test-results maestro/store.yaml; A=$?; kill $P; exit $A; fi; { node scripts/device-test.mjs; A=$?; MAESTRO=$HOME/maestro/bin/maestro node scripts/tools-test.mjs; B=$?; exit $((A | B)); }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "device-test-${{ matrix.image }}${{ matrix.store == '1' && '-store' || '' }}", path: test-results, if-no-files-found: ignore }
