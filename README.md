@@ -28,3 +28,5 @@ Set `MNM_DEMO=1` before `prebuild` for a test build that can open the demo porta
 - Cookies stay in the app between tasks, so you do not sign in every time. Other apps cannot read them. History has a button that clears them.
 - Uploading files, mail and calendar drafts and UPI links are not built yet.
 - CI builds are signed with a public debug key. Do not distribute them.
+
+The production plan and open work are in [PLAN.md](PLAN.md).
