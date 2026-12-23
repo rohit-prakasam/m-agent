@@ -1,18 +1,16 @@
 import {
-  createUserPort, demoPortalAdapter, detect, digest, Engine, Journal, newRun, parseRequest, redact, SqliteBackend, Stopped, createPlanner, scriptedPlanner, checkUrl, DEFAULT_LIMITS,
+  createUserPort, detect, digest, Engine, Journal, newRun, parseRequest, redact, SqliteBackend, Stopped, createPlanner, checkUrl, DEFAULT_LIMITS,
   type ChangeView, type Driver, type FetchLike, type Goal, type RunRecord, type Snapshot,
 } from "@b-agent/core";
 import type { PageReader } from "@b-agent/core/page-reader";
-import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
 import { AppState } from "react-native";
 import { native, type AgentWebViewRef } from "../modules/agent-webview";
+import { HARNESS } from "./harness.generated";
 import { findInterrupted, keepResults, type Interrupted } from "./resume";
 import { Vault, type Settings } from "./vault";
-
-export const DEMO_ORIGIN = (Constants.expoConfig?.extra?.demoOrigin as string | null | undefined) ?? null;
 
 /**
  * JavaScript engines differ in regular expression and Unicode support. If the
@@ -138,10 +136,8 @@ export interface TaskInput { resumed: boolean; settings: Settings; view: () => A
 let current: Promise<unknown> = Promise.resolve();
 export const interrupted = async (): Promise<Interrupted | null> => { await current.catch(() => undefined); return findInterrupted(await openJournal()); };
 
-export const usesDemo = (run: RunRecord): boolean => run.versions["planner"] === "demo";
-
-export async function createRun(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings; demo: boolean }): Promise<RunRecord> {
-  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: input.demo ? "demo" : `${input.settings.model!.provider}/${input.settings.model!.model}`, now: Date.now() });
+export async function createRun(input: { origin: string; startUrl: string; goals: readonly Goal[]; settings: Settings }): Promise<RunRecord> {
+  const run = newRun({ runId: Crypto.randomUUID(), goals: input.goals, startUrl: input.startUrl, origins: [input.origin], profile: "general", privacyMode: input.settings.privacyMode, planner: HARNESS ? "test" : `${input.settings.model!.provider}/${input.settings.model!.model}`, now: Date.now() });
   await (await openJournal()).saveRun(run);
   return run;
 }
@@ -154,16 +150,15 @@ export function runTask(run: RunRecord, input: TaskInput): Promise<void> {
 }
 async function work(run: RunRecord, input: TaskInput): Promise<void> {
   const j = await openJournal();
-  const demo = usesDemo(run);
   if (input.resumed) { await keepResults(j, run.runId); await j.log(run.runId, "continued_after_restart"); }
-  const planner = demo ? scriptedPlanner() : createPlanner(input.settings.model!, { fetch: safeFetch });
+  const planner = HARNESS ? HARNESS.planner() : createPlanner(input.settings.model!, { fetch: safeFetch });
   let details = input.settings.details;
-  const user = createUserPort(input.change, input.signal, demo ? undefined : async (v) => { details = { ...details, ...v }; await input.saveDetails(details); });
+  const user = createUserPort(input.change, input.signal, async (v) => { details = { ...details, ...v }; await input.saveDetails(details); });
   const origin = run.origins[0]!;
-  const isDemo = origin === DEMO_ORIGIN;
+  const test = HARNESS?.origin === origin ? HARNESS : null;
   const engine = new Engine({
     journal: j, driver: new WebViewDriver(input.view), planner, user, profileValues: input.settings.details, profile: "general",
-    privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: isDemo ? [origin] : [], adapters: isDemo ? [demoPortalAdapter(origin)] : [],
+    privacyMode: run.privacyMode, newId: () => Crypto.randomUUID(), exemptOrigins: test ? [origin] : [], adapters: test?.adapters ?? [],
   });
   const result = await engine.run(run.runId, input.signal);
   input.change((v) => ({ ...v, result, ask: null }));

@@ -1,4 +1,4 @@
-# Approves on the demo portal only. On a real site a person approves.
+# Approves on the test page only. On a real site a person approves.
 appId: com.malwareandmasala.mnm
 ---
 - extendedWaitUntil:

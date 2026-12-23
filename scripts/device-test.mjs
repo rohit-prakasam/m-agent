@@ -30,7 +30,13 @@ async function find(re, ms = 30_000) {
 }
 const tap = async (re) => { const n = await find(re); adb("shell", "input", "tap", String(Math.round(n.x)), String(Math.round(n.y))); await sleep(600); };
 
-const type = async (text) => { adb("shell", "input", "text", text.replaceAll(" ", "%s")); adb("shell", "input", "keyevent", "111"); await sleep(600); };
+const keyboardOpen = () => /mWindowVisible=true|mDecorViewVisible=true|mInputShown=true/.test(adb("shell", "dumpsys", "input_method"));
+/** Escape closes the keyboard. Without a keyboard Android treats it as Back and leaves the screen, so check first. */
+async function closeKeyboard() {
+  for (let i = 0; i < 6; i++) if (keyboardOpen()) { adb("shell", "input", "keyevent", "111"); break; } else await sleep(400);
+  await sleep(600);
+}
+const type = async (text) => { adb("shell", "input", "text", text.replaceAll(" ", "%s")); await closeKeyboard(); };
 const [width, height] = adb("shell", "wm", "size").match(/(\d+)x(\d+)/).slice(1).map(Number);
 /** Taps something in the assistant sheet, scrolling down to it if needed. The address bar above the sheet has similar names. */
 async function sheetTap(re) {
@@ -46,6 +52,13 @@ async function sheetTap(re) {
 async function sheetFind(re) {
   for (const until = Date.now() + 60_000; Date.now() < until; await sleep(500)) if (nodes().some((n) => re.test(n.text) && n.y > height * 0.4)) return;
   await find(re, 1);
+}
+/** Opens the test page by asking for it. A fresh emulator can ignore taps for a while. */
+async function openSite() {
+  for (let i = 0; ; i++) {
+    await tap(/\| Request$/); await type("Open http://127.0.0.1:4173/courses"); await tap(/\| Send$/);
+    try { await find(/Machine Learning/, 20_000); return; } catch (e) { if (i === 2) throw e; }
+  }
 }
 const ask = async (text) => { await tap(/\| Request$/); await type(text); await tap(/\| Send$/); await tap(/\| Start$/); };
 const launch = () => adb("shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`);
@@ -80,22 +93,14 @@ try {
   adb("shell", "am", "force-stop", PKG); launch();
   await find(/M&M/, 60_000); await tap(/\| Details$/); await find(/Delete Nick name/); await find(/^A••••le/);
   await tap(/\| Back$/);
-  // The first tap can land before a slow emulator has settled.
-  for (let i = 0; ; i++) {
-    await tap(/\| Demo( on)?$/);
-    try { await find(/Machine Learning/, 15_000); break; } catch (e) { if (i === 2) throw e; }
-  }
+  await openSite();
   shot("portal");
   if (nodes().some((n) => /self-test failed/.test(n.text))) throw new Error("The self-test failed on this device");
   if (nodes().some((n) => /does not support safe agent mode/.test(n.text))) {
     console.log("RESULT browse-only: the self-test passed, but this WebView has no isolated script worlds.");
     if (process.env.REQUIRE_AGENT === "1") throw new Error("Agent mode was required");
   } else {
-    await tap(/\| Request$/);
-    adb("shell", "input", "text", "Register%sfor%sCS401");
-    adb("shell", "input", "keyevent", "111");
-    await tap(/\| Send$/);
-    await tap(/\| Start$/);
+    await ask("Register for CS401");
     await find(/\| Approve$/);
     // Leaving the app must neither lose the question nor send anything.
     adb("shell", "input", "keyevent", "KEYCODE_HOME");
@@ -127,7 +132,7 @@ try {
     portal.log.length = 0;
     await ask("fill the admission form");
     await find(/Everything for all 8 pages/, 60_000);
-    for (const f of FORM.flat()) await answer(f);
+    // The first run saved the answers, so they are filled in already.
     same("Sent before Continue", posts(), []);
     await sheetTap(/\| Continue$/);
     await tap(/\| Approve$/); await find(/The site confirms it/, 60_000);
@@ -136,7 +141,7 @@ try {
 
     // Android ends the app while it waits for an approval: nothing was sent, and the task continues.
     portal.log.length = 0;
-    await tap(/\| Demo( on)?$/); await find(/Machine Learning/);
+    await openSite();
     await ask("Register for CS401");
     await find(/\| Approve$/);
     adb("shell", "input", "keyevent", "KEYCODE_HOME"); await sleep(3000);
@@ -151,7 +156,7 @@ try {
 
     // The app ends right after the action was sent: it must be checked, not repeated.
     portal.log.length = 0;
-    await tap(/\| Demo( on)?$/); await find(/Machine Learning/);
+    await openSite();
     await ask("Register for CS401L");
     await tap(/\| Approve$/);
     for (let i = 0; portal.log.length === 0 && i < 300; i++) await sleep(50);

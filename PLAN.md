@@ -63,10 +63,10 @@ These tools run on a computer or in the pipeline. They are never part of the app
 | Maestro | Taps the app's own screens: request, approval, details, history. Replaces the coordinate taps in `scripts/device-test.mjs`. |
 | Appium | Fallback, only if Maestro cannot cover a needed step. |
 
-- `scripts/tools-test.mjs` runs both tools together. Maestro flows are in `maestro/`. After a flow, Playwright checks the page, and the demo portal shows what was received.
+- `scripts/tools-test.mjs` runs both tools together. Maestro flows are in `maestro/`. After a flow, Playwright checks the page, and the test page's server shows what was received.
 - Playwright needs WebView debugging. Only the test build has it. The pipeline fails if a store build has it.
 - Keep the adb test until the new tests cover the same steps. It still covers the nine-page form twice and the end of the app right after sending.
-- The test tool may press Approve only on the demo portal. On a real site, a person presses it.
+- The test tool may press Approve only on the test page. On a real site, a person presses it.
 
 ## Scenarios to prove on Android
 

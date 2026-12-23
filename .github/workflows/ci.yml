@@ -29,16 +29,20 @@ jobs:
         working-directory: android
       - name: Check the merged manifest
         run: |
+          # A plain "! grep" does not stop the script, so fail explicitly.
+          none() { if grep "$@"; then echo "Not allowed in a store build: $*"; exit 1; fi; }
           APK=android/app/build/outputs/apk/release/app-release.apk
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$AAPT" dump badging "$APK" | grep -E "package:|dkVersion|uses-permission" | tee badging.txt
           "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml > manifest.txt
           grep -q 'allowBackup.*=false' manifest.txt
           grep -q 'dataExtractionRules' manifest.txt
-          ! grep -q 'usesCleartextTraffic.*=true' manifest.txt
-          ! grep -q 'debuggable.*=true' manifest.txt
-          ! grep -q 'mnm.webview.debug' manifest.txt
-          ! grep -qE 'SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|ACCESSIBILITY' badging.txt
+          none -q 'usesCleartextTraffic.*=true' manifest.txt
+          none -q 'debuggable.*=true' manifest.txt
+          none -q 'mnm.webview.debug' manifest.txt
+          unzip -p "$APK" assets/index.android.bundle assets/app.config > contents.bin
+          none -qaE '127\.0\.0\.1:4173|demoOrigin' contents.bin
+          none -qE 'SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|ACCESSIBILITY' badging.txt
       - uses: actions/upload-artifact@v4
         with: { name: mnm-android-preview, path: android/app/build/outputs/apk/release/app-release.apk }
   device-test:
@@ -52,7 +56,9 @@ jobs:
           - { image: "36", agent: "0" }
           # New WebView: the whole agent task must work.
           - { image: "37.2", agent: "1" }
-    env: { MNM_DEMO: "1", REQUIRE_AGENT: "${{ matrix.agent }}" }
+          # The store build itself, on a real website.
+          - { image: "37.2", agent: "1", store: "1" }
+    env: { MNM_TEST: "${{ matrix.store != '1' && '1' || '' }}", STORE: "${{ matrix.store }}", REQUIRE_AGENT: "${{ matrix.agent }}", MAESTRO_CLI_NO_ANALYTICS: "true" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -91,7 +97,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: adb install android/app/build/outputs/apk/release/app-release.apk && { node scripts/device-test.mjs; A=$?; MAESTRO=$HOME/maestro/bin/maestro node scripts/tools-test.mjs; B=$?; exit $((A | B)); }
+          script: adb install android/app/build/outputs/apk/release/app-release.apk && if [ "$STORE" = 1 ]; then $HOME/maestro/bin/maestro --platform=android test --test-output-dir=test-results maestro/store.yaml; exit $?; fi; { node scripts/device-test.mjs; A=$?; MAESTRO=$HOME/maestro/bin/maestro node scripts/tools-test.mjs; B=$?; exit $((A | B)); }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "device-test-${{ matrix.image }}", path: test-results, if-no-files-found: ignore }
+        with: { name: "device-test-${{ matrix.image }}${{ matrix.store == '1' && '-store' || '' }}", path: test-results, if-no-files-found: ignore }

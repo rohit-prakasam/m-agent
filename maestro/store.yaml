@@ -1,0 +1,30 @@
+# The real store build: no test parts, a helpful answer, and a real website.
+appId: com.malwareandmasala.mnm
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Open a website"
+    timeout: 60000
+- assertNotVisible: "Demo.*"
+- assertNotVisible: "Test build"
+- tapOn: "Request"
+- inputText: "Hello"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "I did not understand that\\."
+    timeout: 20000
+- tapOn: "Request"
+- inputText: "Open example.com"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Example Domain"
+    timeout: 60000
+- assertNotVisible: "Open a website"
+- tapOn: "Request"
+- inputText: "Open http://127.0.0.1:4173/courses"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Only public https websites open here\\."
+    timeout: 20000
+- takeScreenshot: store

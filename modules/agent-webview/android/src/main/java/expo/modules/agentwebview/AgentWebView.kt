@@ -68,6 +68,9 @@ class AgentWebView(context: Context, appContext: AppContext) : ExpoView(context,
   private fun build(): WebView {
     if (isTestBuild()) WebView.setWebContentsDebuggingEnabled(true)
     val view = WebView(context)
+    // Some phones recolor light pages in dark mode, which can make them unreadable.
+    view.isForceDarkAllowed = false
+    view.setBackgroundColor(android.graphics.Color.WHITE)
     view.settings.apply {
       javaScriptEnabled = true
       domStorageEnabled = true

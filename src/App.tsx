@@ -1,10 +1,12 @@
 import { learnedFields, toJsonl, type Catalog, type DetailsRequest, checkUrl, goalText, mask, ModelError, nameText, NEW_VIEW, parseRequest, providerBase, reasonText, STATUS_TEXT, testModel, DEFAULT_MODELS, type ActionSummary, type Goal, type ModelConfig, type OperationRecord, type ProviderId, type RunRecord, type RunView, type Status } from "@b-agent/core";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BackHandler, KeyboardAvoidingView, Share, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance, type TextInputProps } from "react-native";
+import { BackHandler, KeyboardAvoidingView, Share, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, Keyboard, type ScrollViewInstance, type TextInputProps } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentWebView, native, type AgentWebViewRef } from "../modules/agent-webview";
-import { createRun, DEMO_ORIGIN, hideScreen, interrupted, openJournal, runTask, safeFetch, selfTest, usesDemo, vault } from "./platform";
+import { createRun, hideScreen, interrupted, openJournal, runTask, safeFetch, selfTest, vault } from "./platform";
+import { HARNESS } from "./harness.generated";
+import { openRequest } from "./open";
 import { READER } from "./reader.generated";
 import { endRun, interruptedTitle, type Interrupted } from "./resume";
 import type { Settings } from "./vault";
@@ -15,7 +17,7 @@ const C = { bg: "#2a2a2e", card: "#3a3a40", line: "#4b4b53", text: "#f4f4f5", di
 function toUrl(raw: string): string | null {
   const s = raw.trim();
   const full = /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  return checkUrl(full, { exempt: DEMO_ORIGIN ? [DEMO_ORIGIN] : [] }).ok ? new URL(full).href : null;
+  return checkUrl(full, { exempt: HARNESS ? [HARNESS.origin] : [] }).ok ? new URL(full).href : null;
 }
 
 /** Keeps private values out of screenshots, recordings and the recent-apps view while `on`. */
@@ -68,6 +70,8 @@ const Card = ({ children, tone }: { children: ReactNode; tone?: "ask" | "warn" }
 const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
 const Field = ({ label, ...p }: TextInputProps & { label: string }) => <View style={{ gap: 4 }}><T dim>{label}</T><TextInput testID={`field-${label}`} accessibilityLabel={label} placeholderTextColor={C.dim} autoCapitalize="none" autoCorrect={false} style={s.input} {...p} /></View>;
 
+const EXAMPLES = ["Open cag.gov.in", "Find the latest audit report", "Buy a USB cable under 500"];
+
 /** What to do on the page, in one line, so that the page keeps most of the screen. */
 const TURN: Partial<Record<Status, string>> = {
   NEEDS_LOGIN: "Sign in on the page.", NEEDS_OTP: "Enter the code on the page. You can switch to your messages and come back.",
@@ -85,7 +89,6 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
   const [view, setView] = useState<RunView | null>(null);
   const [approved, setApproved] = useState<string[] | null>(null);
   const [err, setErr] = useState("");
-  const [demo, setDemo] = useState(false);
   const busy = view !== null && view.result === null;
   const ask = view?.ask;
   // The page must be visible and large enough to press when it is the user's turn.
@@ -108,17 +111,26 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
   };
   const send = (): void => {
     if (!text.trim() || busy) return;
-    const p = parseRequest(text);
+    Keyboard.dismiss();
+    const site = openRequest(text);
+    if (site?.address === null) { setErr("Which address? Include its ending, for example amazon.in."); return; }
+    if (site) {
+      if (!toUrl(site.address)) { setErr("Only public https websites open here."); return; }
+      // A task must not start on the page that is about to be replaced.
+      setUrl(""); visit(site.address);
+      if (!site.rest) { setPlan(null); setView(null); setText(""); return; }
+    }
+    const p = parseRequest(site ? site.rest : text);
     setErr(""); setView(null); setText("");
     setPlan({ text: p.text, goals: p.goals, questions: p.questions, secrets: p.secretsRemoved, kept: p.kept });
   };
   const start = async (): Promise<void> => {
-    if (!plan || !toUrl(url)) { setErr("Open the site first."); return; }
-    if (!demo && !settings.model) { setErr("Set up a model first."); return; }
+    if (!plan || !toUrl(url)) { setErr("Open a website first."); return; }
+    if (!HARNESS && !settings.model) { setErr("Set up a model first."); return; }
     const u = new URL(url);
     // Hides Start at once, so a second tap cannot start a second task.
     setView(NEW_VIEW);
-    try { await drive(await createRun({ origin: u.origin, startUrl: u.origin + u.pathname, goals: plan.goals, settings, demo }), false); }
+    try { await drive(await createRun({ origin: u.origin, startUrl: u.origin + u.pathname, goals: plan.goals, settings }), false); }
     catch { setView(null); setErr("The task could not start."); }
   };
   const drive = async (run: RunRecord, resumed: boolean): Promise<void> => {
@@ -131,7 +143,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     } catch { setView(null); setErr("The task could not start."); } finally { setApproved(null); task.current = null; }
   };
   const carryOn = async (i: Interrupted): Promise<void> => {
-    if (!usesDemo(i.run) && !settings.model) { setErr("Set up a model first."); return; }
+    if (!HARNESS && !settings.model) { setErr("Set up a model first."); return; }
     const origin = i.run.origins[0]!;
     setErr(""); setReturning(true);
     shown.current = { url: "", loading: true };
@@ -141,7 +153,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     while (!there() && Date.now() < until) await wait(200);
     setReturning(false);
     if (!there()) { setErr("The site did not open. Check the connection and try again."); return; }
-    setCut(null); setDemo(usesDemo(i.run)); setPlan({ text: interruptedTitle(i), goals: i.run.goals, questions: [], secrets: 0, kept: [] });
+    setCut(null); setPlan({ text: interruptedTitle(i), goals: i.run.goals, questions: [], secrets: 0, kept: [] });
     await drive(i.run, true);
   };
   /** Gives the page back to the assistant. The site rule is active again before the assistant reads anything. */
@@ -160,9 +172,12 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
       <Pressable accessibilityRole="button" accessibilityLabel="Reload" onPress={() => void web.current?.reload()} style={s.barButton}><Text style={s.barText}>↻</Text></Pressable>
       <View style={s.badge}><Text style={s.badgeText}>⛨ Hidden from AI</Text></View>
     </View>
-    <AgentWebView ref={web} style={s.fill} script={READER} devOrigin={DEMO_ORIGIN} approved={signingIn ? null : approved}
-      onPage={(e) => { const u = e.nativeEvent.url; shown.current = { url: u, loading: e.nativeEvent.loading }; const t = task.current; if (t && !e.nativeEvent.loading && t.origins.some((o) => u.startsWith(`${o}/`))) void vault.setPlace(t.runId, u).catch(() => undefined); setUrl(u); setAddress(u === "about:blank" ? "" : u.replace(/^https:\/\//, "")); }}
-      onBlocked={(e) => { setErr(`Blocked: ${e.nativeEvent.host || e.nativeEvent.scheme}. ${busy ? "You have not approved this site for the task." : "Only secure websites open here."}`); setOpen(true); }} />
+    <View style={s.fill}>
+      <AgentWebView ref={web} style={s.fill} script={READER} devOrigin={HARNESS?.origin ?? null} approved={signingIn ? null : approved}
+        onPage={(e) => { const u = e.nativeEvent.url; shown.current = { url: u, loading: e.nativeEvent.loading }; const t = task.current; if (t && !e.nativeEvent.loading && t.origins.some((o) => u.startsWith(`${o}/`))) void vault.setPlace(t.runId, u).catch(() => undefined); setUrl(u); setAddress(u === "about:blank" ? "" : u.replace(/^https:\/\//, "")); }}
+        onBlocked={(e) => { setErr(`Blocked: ${e.nativeEvent.host || e.nativeEvent.scheme}. ${busy ? "You have not approved this site for the task." : "Only secure websites open here."}`); setOpen(true); }} />
+      {(url === "" || url === "about:blank") && <View style={s.start}><Text style={s.startTitle}>Open a website</Text><Text style={s.startText}>Type an address at the top, for example cag.gov.in. Or ask below: “Open cag.gov.in”.</Text></View>}
+    </View>
     <View style={[s.sheet, open && !userTurn && s.sheetOpen, userTurn && s.sheetTurn, ask?.kind === "takeOver" && s.sheetSmall]}>
       <View style={s.head}>
         <Pressable style={s.headTitle} accessibilityRole="button" accessibilityLabel={open ? "Collapse assistant" : "Expand assistant"} onPress={() => setOpen(!open)}><View style={s.pill}><View style={s.eye} /><View style={s.eye} /></View><T bold>M&amp;M</T></Pressable>
@@ -170,7 +185,7 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
       </View>
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
       {/* Outside the scrolling part, so that a long result does not push it away. */}
-      {open && !busy && <View style={s.pad}><Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} />{DEMO_ORIGIN && <Button label={demo ? "Demo on" : "Demo"} onPress={() => { setDemo(true); visit(`${DEMO_ORIGIN}/courses`); }} />}</Row></View>}
+      {open && !busy && <View style={s.pad}><Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} /></Row></View>}
       {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => { if (ask?.kind !== "details") scroll.current?.scrollToEnd(); }}>
         {problem !== "" && <Card tone="warn"><T>{problem}</T></Card>}
         {lost && !busy && <Card tone="warn"><T>Android removed the key of your saved details, so they could not be opened. Enter them again.</T></Card>}
@@ -178,32 +193,33 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
           {cut.uncertain.length > 0 && <T>The last action may have reached the site. I will check the site first and will not send it again.</T>}
           {cut.checkCart && <T>Look in your cart before you continue. The item may already be there.</T>}
           <Row><Button primary label={returning ? "Opening…" : "Continue task"} disabled={returning || problem !== ""} onPress={() => void carryOn(cut)} /><Button label="End task" disabled={returning} onPress={() => void openJournal().then((j) => endRun(j, cut.run.runId)).then(() => setCut(null))} /></Row></Card>}
-        {!plan && !cut && <T dim>Open a site, then say what to do, for example “Register for CS401”. You press the final button.</T>}
+        {!plan && !cut && <T dim>Open a website, then say what to do. You press the final button.</T>}
         {plan && <View style={s.me}><T>{plan.text}</T></View>}
         {plan && plan.secrets > 0 && <Card tone="warn"><T>A password or code was removed from your request and not stored. Sign in on the site yourself.</T></Card>}
-        {plan && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
-        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
+        {plan && plan.goals.length === 0 && <Card tone="ask"><T bold>I did not understand that.</T><T>I do tasks on websites. Tap an example to change it:</T><Row>{EXAMPLES.map((x) => <Button key={x} label={x} onPress={() => { setText(x); setPlan(null); }} />)}</Row></Card>}
+        {plan && plan.goals.length > 0 && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
+        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{url === "" && <T>Open a website first. Type its address at the top.</T>}{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
         {err !== "" && <T err>{err}</T>}
         {view && !userTurn && ask?.kind !== "details" && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
         {view && view.notices.length > 0 && <Card tone="warn"><T>This page contains text that tries to instruct the AI. It was withheld.</T>{view.notices.slice(0, 3).map((n) => <T dim key={n}>“{n.slice(0, 200)}”</T>)}</Card>}
         {ask?.kind === "press" && <Action a={ask.action} title="Press the highlighted button yourself"><Button label="I pressed it" onPress={() => ask.answer("continue")} /><Button label="Do not do this" onPress={() => ask.answer("cancel")} /></Action>}
         {ask?.kind === "approve" && <Action a={ask.action} title="Approve this action?"><Button primary label="Approve" onPress={() => ask.answer(true)} /><Button label="Refuse" onPress={() => ask.answer(false)} /></Action>}
         {ask?.kind === "release" && <Card tone="ask"><T bold>Share saved details?</T><T>{new URL(ask.site).host} will receive your {ask.names.map(nameText).join(", ")}.</T><Row><Button primary label="Share" onPress={() => ask.answer(true)} /><Button label="Do not share" onPress={() => ask.answer(false)} /></Row></Card>}
-        {ask?.kind === "details" && <View key={ask.request.fields.map((f) => f.name).join()} onLayout={(e) => scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}><DetailsForm r={ask.request} demo={demo} answer={ask.answer} /></View>}
+        {ask?.kind === "details" && <View key={ask.request.fields.map((f) => f.name).join()} onLayout={(e) => scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}><DetailsForm r={ask.request} answer={ask.answer} /></View>}
         {ask?.kind === "takeOver" && <Card tone="ask"><T>{TURN[ask.reason] ?? "Do this on the page."} I do not read what you type.</T><Button primary label="Resume" disabled={returning} onPress={() => void giveBack(ask.answer)} /></Card>}
         {view?.result && <Card {...(view.status === "DONE" ? {} : { tone: "warn" as const })}><T bold>{STATUS_TEXT[view.status]}</T>{view.result.goals.map((g) => { const o = view.result!.outcomes[g.goalId]; return <View key={g.goalId}><T>{goalText(g)}: {o ? reasonText(o.reason) : reasonText(view.reason) || "Not finished."}</T>{o?.evidence.map((e) => <T dim key={e}>{e}</T>)}</View>; })}</Card>}
       </ScrollView>}
       {!busy && !cut && <View style={s.box}>
         <TextInput accessibilityLabel="Request" style={s.request} multiline value={text} onChangeText={setText} placeholder="What would you like to do?" placeholderTextColor={C.dim} />
-        <View style={s.boxRow}><T dim>{demo ? "Demo, no AI" : settings.model ? settings.model.model : "No model"}</T><Button primary label="Send" onPress={send} disabled={!text.trim()} /></View>
+        <View style={s.boxRow}><T dim>{HARNESS ? "Test build" : settings.model ? `AI ready: ${settings.model.model}` : "No AI yet. Open Model."}</T><Button primary label="Send" onPress={send} disabled={!text.trim()} /></View>
       </View>}
     </View>
   </AboveKeyboard>;
 }
 
-function DetailsForm({ r, demo, answer }: { r: DetailsRequest; demo: boolean; answer(v: { values: Record<string, string>; save: boolean } | null): void }) {
+function DetailsForm({ r, answer }: { r: DetailsRequest; answer(v: { values: Record<string, string>; save: boolean } | null): void }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(r.fields.map((f) => [f.name, f.options.length === 0 || f.options.includes(f.value) ? f.value : ""])));
-  const [keep, setKeep] = useState(!demo);
+  const [keep, setKeep] = useState(true);
   const missing = r.fields.some((f) => f.required && !values[f.name]?.trim());
   const set = (k: string, v: string): void => setValues((x) => ({ ...x, [k]: v }));
   const modes: Record<string, "email" | "tel" | "decimal"> = { email: "email", tel: "tel", number: "decimal" };
@@ -214,7 +230,7 @@ function DetailsForm({ r, demo, answer }: { r: DetailsRequest; demo: boolean; an
       {f.options.length > 0
         ? <><T dim>{f.label}{f.required ? "" : " (optional)"}</T><Row>{f.options.map((o) => <Button key={o} label={o} primary={values[f.name] === o} onPress={() => set(f.name, values[f.name] === o ? "" : o)} />)}</Row></>
         : <Field testID={`detail-${f.name}`} label={`${f.label}${f.required ? "" : " (optional)"}`} value={values[f.name] ?? ""} onChangeText={(v) => set(f.name, v)} inputMode={modes[f.format] ?? "text"} placeholder={f.format === "date" ? "YYYY-MM-DD" : ""} autoComplete="off" />}</View>)}
-    {!demo && <View style={s.boxRow}><View style={s.fill}><T>Save encrypted on this phone for next time</T></View><Switch accessibilityLabel="Save encrypted for next time" value={keep} onValueChange={setKeep} /></View>}
+    <View style={s.boxRow}><View style={s.fill}><T>Save encrypted on this phone for next time</T></View><Switch accessibilityLabel="Save encrypted for next time" value={keep} onValueChange={setKeep} /></View>
     <Row><Button primary label="Continue" disabled={missing} onPress={() => answer({ values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()] as const).filter(([, v]) => v !== "")), save: keep })} /><Button label="Stop task" onPress={() => answer(null)} /></Row>
   </Card>;
 }
@@ -318,6 +334,7 @@ function History({ clearSites }: { clearSites(): Promise<void> }) {
 const s = StyleSheet.create({
   fill: { flex: 1 }, gone: { display: "none" }, shrink: { flexShrink: 1 }, page: { padding: 16, gap: 14 }, pad: { paddingHorizontal: 16, paddingBottom: 8 },
   text: { color: C.text, fontSize: 15, lineHeight: 21 }, row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  start: { ...StyleSheet.absoluteFill, backgroundColor: "#fff", padding: 24, gap: 8 }, startTitle: { color: "#111", fontSize: 20, fontWeight: "600" }, startText: { color: "#444", fontSize: 15, lineHeight: 21 },
   bar: { flexDirection: "row", alignItems: "center", gap: 4, padding: 6, borderBottomWidth: 1, borderColor: "#e4e4e7", backgroundColor: "#fafaf9" },
   barButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }, barText: { fontSize: 22, color: "#222" },
   address: { flex: 1, minHeight: 44, borderWidth: 1, borderColor: "#e4e4e7", borderRadius: 8, paddingHorizontal: 10, fontFamily: "monospace", fontSize: 13, color: "#111", backgroundColor: "#fff" },

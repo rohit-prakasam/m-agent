@@ -1,12 +1,14 @@
-# Opens the demo portal in a clean app and starts one request. Used by the other flows.
+# Opens the test page in a clean app and starts one request. Used by the other flows.
 appId: com.malwareandmasala.mnm
 ---
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: "Demo"
+    visible: "Request"
     timeout: 60000
-- tapOn: "Demo"
+- tapOn: "Request"
+- inputText: "Open http://127.0.0.1:4173/courses"
+- tapOn: "Send"
 - extendedWaitUntil:
     visible: ".*Machine Learning.*"
     timeout: 60000
