@@ -6,7 +6,7 @@ const test = process.env.MNM_TEST === "1";
 const config: ExpoConfig = {
   name: test ? "M&M Test" : "M&M",
   slug: "m-agent",
-  version: "0.1.4",
+  version: "0.1.5",
   platforms: ["android"],
   orientation: "default",
   userInterfaceStyle: "automatic",

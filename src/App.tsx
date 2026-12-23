@@ -119,7 +119,20 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
     void web.current?.load(a.url);
   };
   // The keyboard changes the height after new text was added, so both cases scroll to the newest card.
-  const toEnd = (): void => { if (ask?.kind !== "details") scroll.current?.scrollToEnd({ animated: false }); };
+  // A form and a result are read from their first line, so these two set their own position.
+  const follow = useRef(true);
+  follow.current = ask?.kind !== "details" && !view?.result;
+  const toEnd = (): void => {
+    const go = (): void => { if (follow.current) scroll.current?.scrollToEnd({ animated: false }); };
+    // Android can still be changing the height of the list, so do it once more afterwards.
+    go(); setTimeout(go, 250);
+  };
+  const toResult = (y: number): void => {
+    const go = (): void => { if (shownResult.current) scroll.current?.scrollTo({ y, animated: false }); };
+    go(); setTimeout(go, 250);
+  };
+  const shownResult = useRef(false);
+  shownResult.current = Boolean(view?.result);
   const send = (): void => {
     if (!text.trim() || busy) return;
     Keyboard.dismiss();
@@ -214,14 +227,14 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
         {plan && plan.goals.length > 0 && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
         {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{url !== "" && url !== "about:blank" && !isSecure(url) && <T err>This site has no https. Others on the network can read what is sent.</T>}{url === "" && <T>Open a website first. Type its address at the top.</T>}{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
         {err !== "" && <T err>{err}</T>}
-        {view && !userTurn && ask?.kind !== "details" && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
+        {view && !view.result && !userTurn && ask?.kind !== "details" && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
         {view && view.notices.length > 0 && <Card tone="warn"><T>This page contains text that tries to instruct the AI. It was withheld.</T>{view.notices.slice(0, 3).map((n) => <T dim key={n}>“{n.slice(0, 200)}”</T>)}</Card>}
         {ask?.kind === "press" && <Action a={ask.action} title="Press the highlighted button yourself"><Button label="I pressed it" onPress={() => ask.answer("continue")} /><Button label="Do not do this" onPress={() => ask.answer("cancel")} /></Action>}
         {ask?.kind === "approve" && <Action a={ask.action} title="Approve this action?"><Button primary label="Approve" onPress={() => ask.answer(true)} /><Button label="Refuse" onPress={() => ask.answer(false)} /></Action>}
         {ask?.kind === "release" && <Card tone="ask"><T bold>Share saved details?</T><T>{new URL(ask.site).host} will receive your {ask.names.map(nameText).join(", ")}.</T><Row><Button primary label="Share" onPress={() => ask.answer(true)} /><Button label="Do not share" onPress={() => ask.answer(false)} /></Row></Card>}
         {ask?.kind === "details" && <View key={ask.request.fields.map((f) => f.name).join()} onLayout={(e) => scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}><DetailsForm r={ask.request} answer={ask.answer} /></View>}
         {ask?.kind === "takeOver" && <Card tone="ask"><T>{TURN[ask.reason] ?? "Do this on the page."} I do not read what you type.</T><Button primary label="Resume" disabled={returning} onPress={() => void giveBack(ask.answer)} /></Card>}
-        {view?.result && <Card {...(view.status === "DONE" ? {} : { tone: "warn" as const })}><T bold>{STATUS_TEXT[view.status]}</T>{view.result.goals.map((g) => { const o = view.result!.outcomes[g.goalId]; return <View key={g.goalId}><T>{goalText(g)}: {o ? reasonText(o.reason) : reasonText(view.reason) || "Not finished."}</T>{o?.evidence.map((e) => <T dim key={e}>{e}</T>)}</View>; })}</Card>}
+        {view?.result && <View onLayout={(e) => toResult(e.nativeEvent.layout.y)}><Card {...(view.status === "DONE" ? {} : { tone: "warn" as const })}><T bold>{STATUS_TEXT[view.status]}</T>{view.result.goals.map((g) => { const o = view.result!.outcomes[g.goalId]; return <View key={g.goalId}><T>{goalText(g)}: {o ? reasonText(o.reason) : reasonText(view.reason) || "Not finished."}</T>{o?.evidence.map((e) => <T key={e}>{e}</T>)}</View>; })}</Card></View>}
       </ScrollView>}
       {!busy && !cut && <View style={s.box}>
         <TextInput accessibilityLabel="Request" style={s.request} multiline value={text} onChangeText={setText} placeholder="What would you like to do?" placeholderTextColor={C.dim} />

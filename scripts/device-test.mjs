@@ -54,10 +54,10 @@ async function sheetFind(re) {
   await find(re, 1);
 }
 /** Opens the test page by asking for it. A fresh emulator can ignore taps for a while. */
-async function openSite() {
+async function openSite(path = "/courses", seen = /Machine Learning/) {
   for (let i = 0; ; i++) {
-    await tap(/\| Request$/); await type("Open http://127.0.0.1:4173/courses"); await tap(/\| Send$/);
-    try { await find(/Machine Learning/, 20_000); return; } catch (e) { if (i === 2) throw e; }
+    await tap(/\| Request$/); await type(`Open http://127.0.0.1:4173${path}`); await tap(/\| Send$/);
+    try { await find(seen, 20_000); return; } catch (e) { if (i === 2) throw e; }
   }
 }
 const ask = async (text) => { await tap(/\| Request$/); await type(text); await tap(/\| Send$/); await tap(/\| Start$/); };
@@ -120,6 +120,14 @@ try {
     await find(/Cleared\./);
     await tap(/\| Back$/);
 
+    // A question about the open page is answered from that page, starting at its first line.
+    portal.log.length = 0;
+    await openSite("/electives/oe162", /satellite images/);
+    await ask("Show details of OE162");
+    for (const line of [/^Credits: 2 /, /^Seats left: 11 /]) await find(line);
+    same("Reading sends nothing", posts(), []);
+    shot("answer");
+
     // First time: each page asks for its own fields.
     portal.log.length = 0;
     await ask("fill the admission form");
@@ -172,7 +180,7 @@ try {
     else { await tap(/\| History$/); await find(/^Done \|/); }
     same("After the uncertain action", posts(), [["/register", "CS401L"]]);
     console.log(`Uncertain action: ${cut ? "continued and checked" : "already finished"}.`);
-    console.log("RESULT agent: registration, background pause, clear data, the nine-page form twice and two restarts passed.");
+    console.log("RESULT agent: registration, background pause, clear data, a course question, the nine-page form twice and two restarts passed.");
   }
 } catch (e) {
   console.log(adb("logcat", "-d", "-s", "ReactNativeJS:*", "AndroidRuntime:E").split("\n").slice(-60).join("\n"));
