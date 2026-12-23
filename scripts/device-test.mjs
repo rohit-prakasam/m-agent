@@ -87,8 +87,11 @@ try {
     await tap(/\| Details$/);
     try { await find(/\| Value$/, 10_000); break; } catch (e) { console.log(adb("shell", "dumpsys window | grep mCurrentFocus")); if (i === 9) throw e; }
   }
-  await tap(/\| Name$/); await type("Nick name");
-  await tap(/\| Value$/); await type("Asha Example");
+  // Escape can arrive just after the keyboard closed. Android then goes back to the first screen, so open Details again.
+  for (let i = 0; ; i++) {
+    try { await tap(/\| Name$/); await type("Nick name"); await find(/^Nick name \| Name$/, 5_000); await tap(/\| Value$/); await type("Asha Example"); await find(/\| Add$/, 5_000); break; }
+    catch (e) { if (i === 2) throw e; if (!nodes().some((n) => /\| Value$/.test(n.text))) await tap(/\| Details$/); }
+  }
   await tap(/\| Add$/); await find(/Delete Nick name/);
   adb("shell", "am", "force-stop", PKG); launch();
   await find(/M&M/, 60_000); await tap(/\| Details$/); await find(/Delete Nick name/); await find(/^A••••le/);
