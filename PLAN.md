@@ -9,7 +9,8 @@ Work list for the Android developer. Read [Part 1 of the core plan](https://gith
 | Course registration with approval and proof | Any real website or physical phone |
 | Pause in the background, clear website data | PII endpoint |
 | Browse-only mode on an old WebView | Three green pipeline runs in a row |
-| Written, device test running: nine-page form twice, continuing after Android ends the app, encrypted details | Sign-in steps on a real site |
+| Nine-page form twice, continuing after Android ends the app, encrypted details | Sign-in steps on a real site |
+| Maestro flows and Playwright page checks | Any of the 18 scenarios on its real site |
 | Main-page block for sites outside the task | New windows, files, downloads and app drafts |
 | | Release signing |
 
