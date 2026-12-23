@@ -164,6 +164,8 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
         {busy ? <Button label="Stop" onPress={() => abort.current?.abort()} /> : <Pressable accessibilityRole="button" accessibilityLabel={open ? "Collapse" : "Expand"} onPress={() => setOpen(!open)} style={s.barButton}><T>{open ? "⌄" : "⌃"}</T></Pressable>}
       </View>
       {!open && view && <View style={s.pad}><T dim>{STATUS_TEXT[view.status]}</T></View>}
+      {/* Outside the scrolling part, so that a long result does not push it away. */}
+      {open && !busy && <View style={s.pad}><Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} />{DEMO_ORIGIN && <Button label={demo ? "Demo on" : "Demo"} onPress={() => { setDemo(true); visit(`${DEMO_ORIGIN}/courses`); }} />}</Row></View>}
       {(open || userTurn) && <ScrollView ref={scroll} style={s.shrink} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" accessibilityLiveRegion="polite" onContentSizeChange={() => { if (ask?.kind !== "details") scroll.current?.scrollToEnd(); }}>
         {problem !== "" && <Card tone="warn"><T>{problem}</T></Card>}
         {lost && !busy && <Card tone="warn"><T>Android removed the key of your saved details, so they could not be opened. Enter them again.</T></Card>}
@@ -171,7 +173,6 @@ function Browser({ save, web, settings, problem, lost, go }: { save(s: Settings)
           {cut.uncertain.length > 0 && <T>The last action may have reached the site. I will check the site first and will not send it again.</T>}
           {cut.checkCart && <T>Look in your cart before you continue. The item may already be there.</T>}
           <Row><Button primary label={returning ? "Opening…" : "Continue task"} disabled={returning || problem !== ""} onPress={() => void carryOn(cut)} /><Button label="End task" disabled={returning} onPress={() => void openJournal().then((j) => endRun(j, cut.run.runId)).then(() => setCut(null))} /></Row></Card>}
-        {!busy && <Row><Button label="Details" onPress={() => go("details")} /><Button label="History" onPress={() => go("history")} /><Button label="Model" onPress={() => go("model")} />{DEMO_ORIGIN && <Button label={demo ? "Demo on" : "Demo"} onPress={() => { setDemo(true); visit(`${DEMO_ORIGIN}/courses`); }} />}</Row>}
         {!plan && !cut && <T dim>Open a site, then say what to do, for example “Register for CS401”. You press the final button.</T>}
         {plan && <View style={s.me}><T>{plan.text}</T></View>}
         {plan && plan.secrets > 0 && <Card tone="warn"><T>A password or code was removed from your request and not stored. Sign in on the site yourself.</T></Card>}
