@@ -58,7 +58,7 @@ function Browser({ save, web, settings, problem, go }: { save(s: Settings): Prom
   const [url, setUrl] = useState("");
   const [open, setOpen] = useState(true);
   const [text, setText] = useState("");
-  const [plan, setPlan] = useState<{ text: string; goals: readonly Goal[]; questions: readonly string[]; secrets: number } | null>(null);
+  const [plan, setPlan] = useState<{ text: string; goals: readonly Goal[]; questions: readonly string[]; secrets: number; kept: readonly string[] } | null>(null);
   const [view, setView] = useState<RunView | null>(null);
   const [approved, setApproved] = useState<string[] | null>(null);
   const [err, setErr] = useState("");
@@ -78,7 +78,7 @@ function Browser({ save, web, settings, problem, go }: { save(s: Settings): Prom
     if (!text.trim() || busy) return;
     const p = parseRequest(text);
     setErr(""); setView(null); setText("");
-    setPlan({ text: p.text, goals: p.goals, questions: p.questions, secrets: p.secretsRemoved });
+    setPlan({ text: p.text, goals: p.goals, questions: p.questions, secrets: p.secretsRemoved, kept: p.kept });
   };
   const start = async (): Promise<void> => {
     if (!plan || !toUrl(url)) { setErr("Open the site first."); return; }
@@ -114,7 +114,7 @@ function Browser({ save, web, settings, problem, go }: { save(s: Settings): Prom
         {plan && <View style={s.me}><T>{plan.text}</T></View>}
         {plan && plan.secrets > 0 && <Card tone="warn"><T>A password or code was removed from your request and not stored. Sign in on the site yourself.</T></Card>}
         {plan && plan.questions.length > 0 && <Card tone="ask">{plan.questions.map((q) => <T key={q}>{q}</T>)}<T dim>Send the request again with this answer.</T></Card>}
-        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
+        {plan && plan.questions.length === 0 && !view && <Card tone="ask"><T>I will do only this:</T>{plan.goals.map((g) => <T key={g.goalId}>• {goalText(g)}</T>)}<T dim>The AI sees this text.{plan.kept.length > 0 ? ` Kept on this phone: ${plan.kept.map(nameText).join(", ")}.` : ""} If it still shows a name, remove the name and add it when I ask for details.</T><Row><Button primary label="Start" disabled={problem !== ""} onPress={() => void start()} /><Button label="Edit" onPress={() => { setText(plan.text); setPlan(null); }} /></Row></Card>}
         {err !== "" && <T err>{err}</T>}
         {view && !userTurn && <Card>{view.steps.map((x, i) => <T key={i} dim={!(busy && i === view.steps.length - 1)}>{busy && i === view.steps.length - 1 ? "●" : "✓"} {STATUS_TEXT[x]}</T>)}</Card>}
         {view && view.notices.length > 0 && <Card tone="warn"><T>This page contains text that tries to instruct the AI. It was withheld.</T>{view.notices.slice(0, 3).map((n) => <T dim key={n}>“{n.slice(0, 200)}”</T>)}</Card>}
